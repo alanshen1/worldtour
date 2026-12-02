@@ -244,7 +244,11 @@ export function createRoofGrid(cell = 12) {
   };
 }
 
-// scratch arrays for osmBuildingsPlugin, grown as needed and reused from tile to tile (no garbage per tile)
+// scratch arrays for osmBuildingsPlugin, grown as needed and reused from tile to tile (no garbage per tile).
+// They are shared by every city, and a tile's work hands the thread back part-way through, so only ONE tile may be
+// worked on at a time across all cities: two cities are loading at once (the one flown and the one behind the portal),
+// and a second tile starting in the gap would overwrite the first one's numbers. tileChain is that single queue.
+let tileChain = Promise.resolve();
 let sX = new Float32Array(0), sY = new Float32Array(0), sZ = new Float32Array(0);
 let bMinY = new Float32Array(0), bMaxY = new Float32Array(0), bMinX = new Float32Array(0), bMaxX = new Float32Array(0);
 let bMinZ = new Float32Array(0), bMaxZ = new Float32Array(0), bSumX = new Float64Array(0), bSumZ = new Float64Array(0);
@@ -439,13 +443,12 @@ export function osmBuildingsPlugin(baseMat, exclusions, osmTiles, roofs = null, 
       for (const mesh of meshes) { await buildMesh(mesh); if (due()) await pause(); }
     } finally { endSlice(); }
   }
-  let chain = Promise.resolve();   // one tile at a time
   return {
     name: 'OSM_PBR_BUILDINGS_PLUGIN',
     priority: -50,
     processTileModel(scene) {
-      const job = chain.then(() => buildTile(scene));
-      chain = job.catch(() => {});   // a tile that fails is the library's to report; the next one still gets its turn
+      const job = tileChain.then(() => buildTile(scene));   // one tile at a time, whichever city it belongs to
+      tileChain = job.catch(() => {});   // a tile that fails is the library's to report; the next one still gets its turn
       return job;
     },
   };
@@ -473,7 +476,9 @@ function terrainShadowPlugin() {
 function abortError() { const e = new Error('aborted'); e.name = 'AbortError'; return e; }
 
 function makeIonPlugin(key, assetId) {
-  const ion = new CesiumIonAuthPlugin({ apiToken: key, assetId: String(assetId), autoRefreshToken: true });
+  // useRecommendedSettings: false, or the terrain plugin ion registers sets tiles.errorTarget = 2 when the root loads,
+  // which undid the detail chosen below and loaded twice the terrain and ground photos (the same trap as in tiles.js)
+  const ion = new CesiumIonAuthPlugin({ apiToken: key, assetId: String(assetId), autoRefreshToken: true, useRecommendedSettings: false });
   if (!key) {
     const auth = ion.auth;
     auth.refreshToken = (options) => (auth._tokenRefreshPromise ??= fetch(auth.authURL, options)
@@ -519,6 +524,7 @@ export async function buildOsmCity(city, renderer, o = {}) {
   // 1. Cesium World Terrain + Bing Maps Aerial imagery overlay
   const terrainTiles = new TilesRenderer();
   terrainTiles.errorTarget = shot ? 2 : 4;
+  const TERRAIN_SHARE = terrainTiles.errorTarget / (shot ? 6 : 8);   // terrain detail as a share of the buildings' setting
   terrainTiles.loadSiblings = true;
   terrainTiles.userData = { priority: typeof o.priority === 'number' ? o.priority : 0 };
   terrainTiles.registerPlugin(makeIonPlugin(key, ION_TERRAIN_ASSET));
@@ -574,8 +580,11 @@ export async function buildOsmCity(city, renderer, o = {}) {
       for (const k in b) if (typeof b[k] === 'number') s[k] = (s[k] || 0) + b[k];
       return s;
     },
+    // one detail setting for the city: the buildings take it as given, the terrain keeps its own finer share of it
+    // (so a coarse, quick first load coarsens the ground too, and restoring the setting restores both)
     get errorTarget() { return osmTiles.errorTarget; },
-    set errorTarget(v) { osmTiles.errorTarget = v; },
+    set errorTarget(v) { osmTiles.errorTarget = v; terrainTiles.errorTarget = v * TERRAIN_SHARE; },
+    get terrainErrorTarget() { return terrainTiles.errorTarget; },
     addEventListener(type, fn) {
       listeners.add([type, fn]);
       terrainTiles.addEventListener(type, fn);

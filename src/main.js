@@ -721,7 +721,7 @@ function wireUI() {
 }
 
 // ---------------------------------------------------------------- start
-let last = 0, avgMs = 16.7, lastScaleAt = 0, fastFrames = 0, creditTick = 0, lastCredits = '';
+let last = 0, avgMs = 16.7, lastScaleAt = 0, fastFrames = 0, slowMs = 0, lastDownAt = -Infinity, creditTick = 0, lastCredits = '';
 /** Google's terms ask for its name and the data providers to be on screen whenever its tiles are. */
 function showCredits() {
   const el = $('credits');
@@ -754,14 +754,18 @@ function loop(now) {
     if (PERF) perfTime('draw', draw); else draw();
     dirty = false;
     perfFrame(raw * 1000, now);
-    // keep the flight smooth without sacrificing sharpness: only step pixel ratio down on sustained < 33 fps
+    // Keep the flight smooth without giving up sharpness. Down: only when frames have stayed long (average over
+    // 30 ms) for 1.5 s on end, so the short hitch of a city arriving does not cost resolution. Up: when the average
+    // is back under 21 ms, which a 60 Hz screen (16.7 ms a frame) can reach; the old limit of 16 ms never was, so a
+    // step down was for good. After a step down it waits 20 s before trying up again, so the two do not chase.
     if (raw < 0.15) {
       avgMs = avgMs * 0.92 + raw * 1000 * 0.08;
-      if (avgMs > 30 && ratio > 1 && now - lastScaleAt > 3000) {
+      slowMs = avgMs > 30 ? slowMs + raw * 1000 : 0;
+      if (slowMs > 1500 && ratio > 1 && now - lastScaleAt > 3000) {
         ratio = Math.max(1, Number((ratio * 0.85).toFixed(2)));
-        lastScaleAt = now; fastFrames = 0; avgMs = 20; resize();
-      } else if (avgMs < 16 && ratio < MAX_RATIO) {
-        if (++fastFrames > 300 && now - lastScaleAt > 5000) {
+        lastScaleAt = lastDownAt = now; fastFrames = 0; slowMs = 0; avgMs = 20; resize();
+      } else if (avgMs < 21 && ratio < MAX_RATIO) {
+        if (++fastFrames > 300 && now - lastScaleAt > 5000 && now - lastDownAt > 20000) {
           ratio = Math.min(MAX_RATIO, Number((ratio * 1.1).toFixed(2)));
           lastScaleAt = now; fastFrames = 0; resize();
         }
@@ -788,7 +792,7 @@ if (PERF) {
     calls: renderer.info.render.calls, tris: renderer.info.render.triangles,
     geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length,
     tiles: cur?.tiles ? { ...cur.tiles.stats } : null, cache: cacheInfo(),
-    ratio, size: `${Math.round(viewW * ratio)}x${Math.round(viewH * ratio)}`, errorTarget: cur?.tiles?.errorTarget,
+    ratio, size: `${Math.round(viewW * ratio)}x${Math.round(viewH * ratio)}`, errorTarget: cur?.tiles?.errorTarget, terrainErrorTarget: cur?.tiles?.terrainErrorTarget,
   }));
 }
 async function start() {
