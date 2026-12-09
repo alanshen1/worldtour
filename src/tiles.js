@@ -23,7 +23,9 @@ import { createWorld } from './kit.js';
 import { PERF, perfAdd } from './perf.js';
 
 const ROOT_URL = 'https://tile.googleapis.com/v1/3dtiles/root.json', KEY_STORE = 'worldtour.googleKey', D2R = Math.PI / 180;
-const TILE_UPDATE_MS = 33;   // at most ~30 tile traversals a second in the live flight (see track() in buildTilesCity)
+// The live flight re-decides which tiles to show at most every TILE_UPDATE_MS, and never spends more than one part in
+// TILE_UPDATE_SHARE of the time doing it, but waits no longer than TILE_UPDATE_MAX_MS (see track() in buildTilesCity)
+const TILE_UPDATE_MS = 33, TILE_UPDATE_SHARE = 3, TILE_UPDATE_MAX_MS = 100;
 // The same Google tiles can come two ways: straight from Google with a Map Tiles API key (they start "AIza"), or through
 // Cesium ion with an ion access token (a free account, no Google Cloud billing). ION_ASSET is Google's tileset in ion.
 const ION_ASSET = 2275207, ION_ENDPOINT = `https://api.cesium.com/v1/assets/${ION_ASSET}/endpoint`;
@@ -277,13 +279,16 @@ export async function buildTilesCity(city, renderer, o = {}) {
   if (signal?.aborted) cleanupOnAbort();
 
   // which camera(s) the tiles load for: main camera (or portal camera), plus an optional look-ahead prefetch camera
-  let active = null, prefetch = null, lastUpdate = -Infinity;
+  let active = null, prefetch = null, lastUpdate = -Infinity, cost = 0;
   const resVec = new THREE.Vector2();
   // tiles.update() walks every tile in use for every camera: 10-15 ms of main thread a frame over a dense city, which
   // held the flight to 40-50 fps even on a 144 Hz screen. The camera moves a few metres between two frames, so which
   // tiles to show and load is re-decided at most every TILE_UPDATE_MS; three.js still culls the drawn meshes every
-  // frame. A change of camera (the crossing, the portal view) is taken at once, and so is every call while paused
-  // (now = true), which stops refining the moment nothing is loading and must not miss the last tile. Shots stay exact.
+  // frame. Over the densest cities one walk takes 20 ms and more (Chicago): a fixed 33 ms then ran it on every frame
+  // again as soon as frames took longer than that, so the wait is also at least TILE_UPDATE_SHARE times what the walk
+  // has been costing (cost, a running average), up to TILE_UPDATE_MAX_MS so loading still follows the camera. A change
+  // of camera (the crossing, the portal view) is taken at once, and so is every call while paused (now = true), which
+  // stops refining the moment nothing is loading and must not miss the last tile. Shots stay exact.
   const throttle = !shot;
   const track = (camera, aheadCamera = null, now = false) => {
     let changed = false;
@@ -293,8 +298,8 @@ export async function buildTilesCity(city, renderer, o = {}) {
       if (aheadCamera) tiles.setCamera(aheadCamera);
       prefetch = aheadCamera; changed = true;
     }
-    const at = performance.now();
-    if (throttle && !changed && !now && at - lastUpdate < TILE_UPDATE_MS) return;
+    const at = performance.now(), wait = Math.min(TILE_UPDATE_MAX_MS, Math.max(TILE_UPDATE_MS, cost * TILE_UPDATE_SHARE));
+    if (throttle && !changed && !now && at - lastUpdate < wait) return;
     lastUpdate = at;
     camera.updateMatrixWorld(); tiles.setResolutionFromRenderer(camera, renderer);
     if (aheadCamera) {
@@ -304,6 +309,7 @@ export async function buildTilesCity(city, renderer, o = {}) {
       tiles.setResolution(aheadCamera, Math.max(1, Math.round(resVec.x * 0.45)), Math.max(1, Math.round(resVec.y * 0.45)));
     }
     tiles.update();
+    cost += (performance.now() - at - cost) * 0.2;
   };
   world.onUpdate((t, dt, camera, aheadCamera) => track(camera, aheadCamera, dt === 0));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
