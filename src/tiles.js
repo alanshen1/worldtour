@@ -23,6 +23,7 @@ import { createWorld } from './kit.js';
 import { PERF, perfAdd } from './perf.js';
 
 const ROOT_URL = 'https://tile.googleapis.com/v1/3dtiles/root.json', KEY_STORE = 'worldtour.googleKey', D2R = Math.PI / 180;
+const TILE_UPDATE_MS = 33;   // at most ~30 tile traversals a second in the live flight (see track() in buildTilesCity)
 // The same Google tiles can come two ways: straight from Google with a Map Tiles API key (they start "AIza"), or through
 // Cesium ion with an ion access token (a free account, no Google Cloud billing). ION_ASSET is Google's tileset in ion.
 const ION_ASSET = 2275207, ION_ENDPOINT = `https://api.cesium.com/v1/assets/${ION_ASSET}/endpoint`;
@@ -221,7 +222,8 @@ function makeTiles(look, shot, renderer, liveLook = !shot) {
   configureSharedQueues(shot);
   const key = apiKey(), tiles = new TilesRenderer(ROOT_URL);
   // Push foreground landmarks (<1.5 km) to Google's deepest leaf LOD (errorTarget 4 CSS px = ~8 Retina px),
-  // while gently relaxing far horizon tiles (>3-5 km) so frame rate stays smooth
+  // while gently relaxing far horizon tiles (>3-5 km) so frame rate stays smooth. Tried 6 on a 1x monitor: ~45% more
+  // frames, but close buildings (Big Ben's clock face, London t 0.22) came out visibly softer, so it stays 4.
   tiles.errorTarget = liveLook ? 4 : 8;
   tiles.errorFalloff = liveLook ? 10 : 0;
   tiles.errorFalloffDensity = 0.00018;
@@ -275,15 +277,25 @@ export async function buildTilesCity(city, renderer, o = {}) {
   if (signal?.aborted) cleanupOnAbort();
 
   // which camera(s) the tiles load for: main camera (or portal camera), plus an optional look-ahead prefetch camera
-  let active = null, prefetch = null;
+  let active = null, prefetch = null, lastUpdate = -Infinity;
   const resVec = new THREE.Vector2();
-  const track = (camera, aheadCamera = null) => {
-    if (active !== camera) { if (active) tiles.deleteCamera(active); tiles.setCamera(camera); active = camera; }
+  // tiles.update() walks every tile in use for every camera: 10-15 ms of main thread a frame over a dense city, which
+  // held the flight to 40-50 fps even on a 144 Hz screen. The camera moves a few metres between two frames, so which
+  // tiles to show and load is re-decided at most every TILE_UPDATE_MS; three.js still culls the drawn meshes every
+  // frame. A change of camera (the crossing, the portal view) is taken at once, and so is every call while paused
+  // (now = true), which stops refining the moment nothing is loading and must not miss the last tile. Shots stay exact.
+  const throttle = !shot;
+  const track = (camera, aheadCamera = null, now = false) => {
+    let changed = false;
+    if (active !== camera) { if (active) tiles.deleteCamera(active); tiles.setCamera(camera); active = camera; changed = true; }
     if (prefetch !== aheadCamera) {
       if (prefetch) tiles.deleteCamera(prefetch);
       if (aheadCamera) tiles.setCamera(aheadCamera);
-      prefetch = aheadCamera;
+      prefetch = aheadCamera; changed = true;
     }
+    const at = performance.now();
+    if (throttle && !changed && !now && at - lastUpdate < TILE_UPDATE_MS) return;
+    lastUpdate = at;
     camera.updateMatrixWorld(); tiles.setResolutionFromRenderer(camera, renderer);
     if (aheadCamera) {
       aheadCamera.updateMatrixWorld();
@@ -293,7 +305,7 @@ export async function buildTilesCity(city, renderer, o = {}) {
     }
     tiles.update();
   };
-  world.onUpdate((t, dt, camera, aheadCamera) => track(camera, aheadCamera));
+  world.onUpdate((t, dt, camera, aheadCamera) => track(camera, aheadCamera, dt === 0));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   /** Keeps loading for `camera` until nothing is left to download (true) or `ms` runs out (false). */
   async function settle(camera, ms = o.timeout ?? 30000, sig = signal) {
