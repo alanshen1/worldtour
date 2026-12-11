@@ -23,10 +23,12 @@ function getGltfLoader() {
   return gltfLoader;
 }
 
+// Every mesh casts and receives shadows, except parts built with { cast: false } (glows, light pools, thin rings):
+// those keep casting none, or a lamp would throw a shadow and a light pool would darken the ground it lights.
 function addCastReceive(obj) {
   obj.traverse((o) => {
     if (!o.isMesh) return;
-    o.castShadow = true;
+    o.castShadow = !o.userData.noCast;
     o.receiveShadow = true;
   });
   return obj;
@@ -102,10 +104,10 @@ function buildOneWTC(night) {
   const rot = [[0, y1, t * 1.414], [-t * 1.414, y1, 0], [0, y1, -t * 1.414], [t * 1.414, y1, 0]];
   for (let i = 0; i < 4; i++) {
     const n = (i + 1) % 4;
-    // Upward-pointing triangle on side i
-    pushTri(sq[i], sq[n], rot[i]);
-    // Downward-pointing triangle between corners
-    pushTri(rot[i], sq[n], rot[n]);
+    // Upward-pointing triangle on side i, then the downward-pointing one between corners. Both are wound
+    // counter-clockwise seen from outside, so their normals face out and the front faces are the ones drawn.
+    pushTri(sq[n], sq[i], rot[i]);
+    pushTri(rot[i], rot[n], sq[n]);
   }
   const shaftGeo = new THREE.BufferGeometry();
   shaftGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

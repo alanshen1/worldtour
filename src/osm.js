@@ -479,14 +479,19 @@ function makeIonPlugin(key, assetId) {
   // useRecommendedSettings: false, or the terrain plugin ion registers sets tiles.errorTarget = 2 when the root loads,
   // which undid the detail chosen below and loaded twice the terrain and ground photos (the same trap as in tiles.js)
   const ion = new CesiumIonAuthPlugin({ apiToken: key, assetId: String(assetId), autoRefreshToken: true, useRecommendedSettings: false });
-  if (!key) {
-    const auth = ion.auth;
-    auth.refreshToken = (options) => (auth._tokenRefreshPromise ??= fetch(auth.authURL, options)
-      .then((res) => { if (!res.ok) throw new Error(`Cesium ion answered ${res.status}`); return res.json(); })
-      .then((json) => { if (json.accessToken && json.url) { auth._bearerToken = `Bearer ${json.accessToken}`; auth._bearerHostname = new URL(json.url).host; } return json; })
-      .finally(() => { auth._tokenRefreshPromise = null; }));
-  }
+  if (!key) keylessIonAuth(ion.auth);
   return ion;
+}
+/**
+ * With no token (a proxy adds it on the way) the library would still ask ion for `...endpoint?access_token=` with an
+ * empty value. This asks without the parameter. Used for the terrain, the buildings and the aerial-photo overlay.
+ */
+function keylessIonAuth(auth) {
+  auth.refreshToken = (options) => (auth._tokenRefreshPromise ??= fetch(auth.authURL, options)
+    .then((res) => { if (!res.ok) throw new Error(`Cesium ion answered ${res.status}`); return res.json(); })
+    .then((json) => { if (json.accessToken && json.url) { auth._bearerToken = `Bearer ${json.accessToken}`; auth._bearerHostname = new URL(json.url).host; } return json; })
+    .finally(() => { auth._tokenRefreshPromise = null; }));
+  return auth;
 }
 
 /**
@@ -526,13 +531,15 @@ export async function buildOsmCity(city, renderer, o = {}) {
   terrainTiles.errorTarget = shot ? 2 : 4;
   const TERRAIN_SHARE = terrainTiles.errorTarget / (shot ? 6 : 8);   // terrain detail as a share of the buildings' setting
   terrainTiles.loadSiblings = true;
-  terrainTiles.userData = { priority: typeof o.priority === 'number' ? o.priority : 0 };
+  // o.prio, when given, is an object the engine keeps: raising its priority mid-build (hurry) reaches both tilesets
+  terrainTiles.userData = o.prio ?? { priority: typeof o.priority === 'number' ? o.priority : 0 };
   terrainTiles.registerPlugin(makeIonPlugin(key, ION_TERRAIN_ASSET));
   // The aerial photo on the ground. Its levels are capped (see capImageryLevels): without the cap the ground near the
   // camera was papered with Bing's "no image" tile. resolution stays at the library's 256 px per terrain tile: 512 was
   // tried for a sharper ground, but it asks for four times the photo tiles (the ground loaded slowly) and reached the
   // missing levels a level sooner.
   const imagery = capImageryLevels(new CesiumIonOverlay({ apiToken: key, assetId: ION_IMAGERY_ASSET, autoRefreshToken: true }), imageryMaxLevel());
+  if (!key) keylessIonAuth(imagery.auth);
   const overlayPlugin = new ImageOverlayPlugin({ overlays: [imagery] });
   if (!o.shot) paceTileSplitting(overlayPlugin);   // still frames wait for everything anyway: no need to pace them
   terrainTiles.registerPlugin(overlayPlugin);
@@ -556,7 +563,7 @@ export async function buildOsmCity(city, renderer, o = {}) {
   osmTiles.errorFalloff = shot ? 0 : 8;
   osmTiles.errorFalloffDensity = 0.00018;
   osmTiles.loadSiblings = true;
-  osmTiles.userData = { priority: typeof o.priority === 'number' ? o.priority : 0 };
+  osmTiles.userData = terrainTiles.userData;
   osmTiles.registerPlugin(makeIonPlugin(key, ION_OSM_ASSET));
   osmTiles.registerPlugin(new GLTFExtensionsPlugin({ dracoLoader: dracoLoader() }));
   osmTiles.registerPlugin(new ReorientationPlugin({ lat: city.lat * D2R, lon: city.lon * D2R, height: 0 }));

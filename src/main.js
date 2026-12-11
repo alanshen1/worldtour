@@ -24,7 +24,9 @@ renderer.autoClear = false; renderer.toneMapping = THREE.ACESFilmicToneMapping; 
 // on later leaves already-compiled materials without shadows; a world with no shadow-casting light costs nothing here.
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 setRenderer(renderer);
-const MAX_RATIO = SHOT ? 1 : Math.min(DPR, 2); let ratio = MAX_RATIO;
+const MAX_RATIO = SHOT ? 1 : Math.min(DPR, 2), MIN_RATIO = 0.6; let ratio = MAX_RATIO;
+// Set for good once the resolution has had to fall to 0.75 or below: the sun stops casting shadows (see noShadows)
+let lowPower = false;
 const cam = new THREE.PerspectiveCamera(FOV, 1, 1, 20000), pcam = cam.clone();
 const aheadCam = new THREE.PerspectiveCamera(FOV, 1, 1, 2600);
 
@@ -290,7 +292,7 @@ function syncModeUI() {
 }
 
 /** Builds city `id` ready to fly. o.at: where along the flight (0..1) the camera will start, so that view is the one loaded. */
-async function prepare(id, signal, { urgent = false, mode = renderMode, at = 0 } = {}) {
+async function prepare(id, signal, { urgent = false, mode = renderMode, at = 0, prio = null } = {}) {
   const meta = CITIES.find((c) => c.id === id), t0 = performance.now();
   const city = await loadCity(id);
   if (signal?.aborted) { const e = new Error('aborted'); e.name = 'AbortError'; throw e; }
@@ -298,7 +300,7 @@ async function prepare(id, signal, { urgent = false, mode = renderMode, at = 0 }
   // Option 1 ('google'): Google Photorealistic 3D Tiles
   let built, actualMode = 'kit';
   if (city.kind === 'tiles') {
-    const opts = { id, timeout: SHOT ? 120000 : 18000, shot: SHOT, liveLook: LIVE_LOOK, signal, priority: urgent || !cur ? 3 : 0 };
+    const opts = { id, timeout: SHOT ? 120000 : 18000, shot: SHOT, liveLook: LIVE_LOOK, signal, priority: urgent || !cur ? 3 : 0, prio };
     if (mode === 'osm' && isIonProvider()) {
       try {
         built = await buildOsmCity(city, renderer, opts);
@@ -404,7 +406,7 @@ function deferDispose(st) {
 }
 
 // ---------------------------------------------------------------- the flight
-let cur = null, next = null, nextLoading = null, nextAbort = null, queued = null, paused = false, hurry = false, pace = 1, openAmt = 0;
+let cur = null, next = null, nextLoading = null, nextAbort = null, nextPrio = null, queued = null, paused = false, hurry = false, pace = 1, openAmt = 0;
 let nextTimer = 0;
 const idxOf = (id) => CITIES.findIndex((c) => c.id === id);
 function loadNext(tries = 0, urgent = false) {
@@ -414,7 +416,9 @@ function loadNext(tries = 0, urgent = false) {
   const meta = CITIES.find((c) => c.id === id);
   if (urgent && meta) { $('next').textContent = `正在前往 · ${meta.zh} ${meta.en}…`; $('next').classList.add('on'); }
   const ctrl = new AbortController(); nextAbort = ctrl;
-  const job = nextLoading = prepare(id, ctrl.signal, { urgent }).then((st) => {
+  // The download priority of the city being built, kept here so a hurry while it builds can raise it (hurryNext)
+  const prio = nextPrio = { priority: urgent ? 3 : 0 };
+  const job = nextLoading = prepare(id, ctrl.signal, { urgent, prio }).then((st) => {
     if (nextLoading === job) { next = st; nextLoading = null; nextAbort = null; showNextHint(); dirty = true; }
     else dispose(st);
   }).catch((e) => {
@@ -581,6 +585,11 @@ function portalScissor(portal, camera) {
 }
 
 /**
+ * On a slow machine (lowPower) the sun casts no shadows: no shadow map is drawn each frame. Switching the light (not
+ * renderer.shadowMap.enabled, see the top) makes three.js rebuild the lit shaders once, as it does for any change of lights.
+ */
+function noShadows(world) { if (lowPower && world.sun?.castShadow) world.sun.castShadow = false; }
+/**
  * Limits drawing to the portal's rectangle (sc from portalScissor), or lifts the limit (sc null or sc.full).
  * With the finishing pass the limit has to sit on postRT itself: a lit city draws its shadow map inside render(), and
  * when three goes back to the target after that it restores the TARGET's scissor, wiping one set on the renderer.
@@ -610,6 +619,7 @@ function draw() {
     const sc = portalScissor(portal, cam);
     if (sc.visible) {
       portalCam();
+      noShadows(next.world);
       next.world.follow(pcam, pcam.getWorldDirection(fwd));
       setPortalScissor(sc);
       renderer.clippingPlanes = [next.clip]; renderer.toneMappingExposure = next.world.exposure;
@@ -618,6 +628,7 @@ function draw() {
       setPortalScissor(null);
     }
   }
+  noShadows(cur.world);
   cur.world.follow(cam, cam.getWorldDirection(fwd));
   renderer.clippingPlanes = []; renderer.toneMappingExposure = cur.world.exposure;
   renderer.render(cur.world.scene, cam);
@@ -649,6 +660,7 @@ function hurryNext() {
   setPaused(false);
   hurry = true;
   if (!next && !nextLoading) { clearTimeout(nextTimer); loadNext(0, true); }
+  else if (!next && nextLoading && nextPrio) nextPrio.priority = 3;   // already building: its tiles go to the front now
 }
 function jumpTo(id) {
   if (!cur || id === cur.id || switchingMode) return;
@@ -809,8 +821,9 @@ function loop(now) {
     if (raw < 0.15) {
       avgMs = avgMs * 0.92 + raw * 1000 * 0.08;
       slowMs = avgMs > 30 ? slowMs + raw * 1000 : 0;
-      if (slowMs > 1500 && ratio > 1 && now - lastScaleAt > 3000) {
-        ratio = Math.max(1, Number((ratio * 0.85).toFixed(2)));
+      if (slowMs > 1500 && ratio > MIN_RATIO && now - lastScaleAt > 3000) {
+        ratio = Math.max(MIN_RATIO, Number((ratio * 0.85).toFixed(2)));
+        if (ratio <= 0.75) lowPower = true;   // a slow machine: below native resolution, shadows go too
         lastScaleAt = lastDownAt = now; fastFrames = 0; slowMs = 0; avgMs = 20; resize();
       } else if (avgMs < 21 && ratio < MAX_RATIO) {
         if (++fastFrames > 300 && now - lastScaleAt > 5000 && now - lastDownAt > 20000) {
