@@ -23,6 +23,9 @@ import { createWorld } from './kit.js';
 import { PERF, perfAdd } from './perf.js';
 
 const ROOT_URL = 'https://tile.googleapis.com/v1/3dtiles/root.json', KEY_STORE = 'worldtour.googleKey', D2R = Math.PI / 180;
+// The live flight re-decides which tiles to show at most every TILE_UPDATE_MS, and never spends more than one part in
+// TILE_UPDATE_SHARE of the time doing it, but waits no longer than TILE_UPDATE_MAX_MS (see track() in buildTilesCity)
+const TILE_UPDATE_MS = 33, TILE_UPDATE_SHARE = 3, TILE_UPDATE_MAX_MS = 100;
 // The same Google tiles can come two ways: straight from Google with a Map Tiles API key (they start "AIza"), or through
 // Cesium ion with an ion access token (a free account, no Google Cloud billing). ION_ASSET is Google's tileset in ion.
 const ION_ASSET = 2275207, ION_ENDPOINT = `https://api.cesium.com/v1/assets/${ION_ASSET}/endpoint`;
@@ -221,7 +224,8 @@ function makeTiles(look, shot, renderer, liveLook = !shot) {
   configureSharedQueues(shot);
   const key = apiKey(), tiles = new TilesRenderer(ROOT_URL);
   // Push foreground landmarks (<1.5 km) to Google's deepest leaf LOD (errorTarget 4 CSS px = ~8 Retina px),
-  // while gently relaxing far horizon tiles (>3-5 km) so frame rate stays smooth
+  // while gently relaxing far horizon tiles (>3-5 km) so frame rate stays smooth. Tried 6 on a 1x monitor: ~45% more
+  // frames, but close buildings (Big Ben's clock face, London t 0.22) came out visibly softer, so it stays 4.
   tiles.errorTarget = liveLook ? 4 : 8;
   tiles.errorFalloff = liveLook ? 10 : 0;
   tiles.errorFalloffDensity = 0.00018;
@@ -275,15 +279,28 @@ export async function buildTilesCity(city, renderer, o = {}) {
   if (signal?.aborted) cleanupOnAbort();
 
   // which camera(s) the tiles load for: main camera (or portal camera), plus an optional look-ahead prefetch camera
-  let active = null, prefetch = null;
+  let active = null, prefetch = null, lastUpdate = -Infinity, cost = 0;
   const resVec = new THREE.Vector2();
-  const track = (camera, aheadCamera = null) => {
-    if (active !== camera) { if (active) tiles.deleteCamera(active); tiles.setCamera(camera); active = camera; }
+  // tiles.update() walks every tile in use for every camera: 10-15 ms of main thread a frame over a dense city, which
+  // held the flight to 40-50 fps even on a 144 Hz screen. The camera moves a few metres between two frames, so which
+  // tiles to show and load is re-decided at most every TILE_UPDATE_MS; three.js still culls the drawn meshes every
+  // frame. Over the densest cities one walk takes 20 ms and more (Chicago): a fixed 33 ms then ran it on every frame
+  // again as soon as frames took longer than that, so the wait is also at least TILE_UPDATE_SHARE times what the walk
+  // has been costing (cost, a running average), up to TILE_UPDATE_MAX_MS so loading still follows the camera. A change
+  // of camera (the crossing, the portal view) is taken at once, and so is every call while paused (now = true), which
+  // stops refining the moment nothing is loading and must not miss the last tile. Shots stay exact.
+  const throttle = !shot;
+  const track = (camera, aheadCamera = null, now = false) => {
+    let changed = false;
+    if (active !== camera) { if (active) tiles.deleteCamera(active); tiles.setCamera(camera); active = camera; changed = true; }
     if (prefetch !== aheadCamera) {
       if (prefetch) tiles.deleteCamera(prefetch);
       if (aheadCamera) tiles.setCamera(aheadCamera);
-      prefetch = aheadCamera;
+      prefetch = aheadCamera; changed = true;
     }
+    const at = performance.now(), wait = Math.min(TILE_UPDATE_MAX_MS, Math.max(TILE_UPDATE_MS, cost * TILE_UPDATE_SHARE));
+    if (throttle && !changed && !now && at - lastUpdate < wait) return;
+    lastUpdate = at;
     camera.updateMatrixWorld(); tiles.setResolutionFromRenderer(camera, renderer);
     if (aheadCamera) {
       aheadCamera.updateMatrixWorld();
@@ -292,8 +309,9 @@ export async function buildTilesCity(city, renderer, o = {}) {
       tiles.setResolution(aheadCamera, Math.max(1, Math.round(resVec.x * 0.45)), Math.max(1, Math.round(resVec.y * 0.45)));
     }
     tiles.update();
+    cost += (performance.now() - at - cost) * 0.2;
   };
-  world.onUpdate((t, dt, camera, aheadCamera) => track(camera, aheadCamera));
+  world.onUpdate((t, dt, camera, aheadCamera) => track(camera, aheadCamera, dt === 0));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   /** Keeps loading for `camera` until nothing is left to download (true) or `ms` runs out (false). */
   async function settle(camera, ms = o.timeout ?? 30000, sig = signal) {
@@ -323,10 +341,10 @@ export async function buildTilesCity(city, renderer, o = {}) {
   if (signal?.aborted) cleanupOnAbort();
   if (!tiles.root) { tiles.dispose(); world.dispose(); throw new Error('the 3D tiles did not answer (check the Google key or Cesium ion token)'); }
 
-  const ray = new THREE.Raycaster(); ray.firstHitOnly = true; ray.far = 6500;
+  const ray = new THREE.Raycaster(); ray.firstHitOnly = true; ray.far = 12000;
   const down = new THREE.Vector3(0, -1, 0), from = new THREE.Vector3(), hits = [];
   const hitY = (x, z) => {
-    hits.length = 0; from.set(x, 6000, z); ray.set(from, down);
+    hits.length = 0; from.set(x, 10000, z); ray.set(from, down);
     ray.intersectObject(tiles.group, true, hits);
     return hits.length ? hits[0].point.y : null;
   };
@@ -336,11 +354,38 @@ export async function buildTilesCity(city, renderer, o = {}) {
     tiles.group.updateMatrixWorld(true);
     groundM = city.groundM;
   } else {
+    const probeMs = shot ? (o.timeout ?? 120000) : Math.min(o.timeout ?? 12000, 10000);
     probe.position.set(0, 900, 1); probe.lookAt(0, 0, 0);
-    await settle(probe, shot ? (o.timeout ?? 120000) : Math.min(o.timeout ?? 12000, 10000), signal);
+    await settle(probe, probeMs, signal);
     if (signal?.aborted) cleanupOnAbort();
     tiles.group.updateMatrixWorld(true);
-    groundM = hitY(0, 0) ?? 0;
+    let y0 = hitY(0, 0);
+    // High-altitude origins (mountains, plateaus > 750 m): y = 900 sits below or near the ground,
+    // so rise above Everest to find the terrain first, then settle close above it for exact groundM.
+    if (y0 === null || y0 > 750) {
+      const savedFar = probe.far;
+      probe.far = Math.max(savedFar, 14000); probe.updateProjectionMatrix();
+      probe.position.set(0, 10000, 1); probe.lookAt(0, 0, 0);
+      await settle(probe, Math.min(probeMs, 6000), signal);
+      if (signal?.aborted) cleanupOnAbort();
+      tiles.group.updateMatrixWorld(true);
+      y0 = hitY(0, 0) ?? y0;
+      if (y0 !== null) {
+        probe.far = savedFar; probe.updateProjectionMatrix();
+        probe.position.set(0, y0 + 900, 1); probe.lookAt(0, y0, 0);
+        await settle(probe, probeMs, signal);
+        if (signal?.aborted) cleanupOnAbort();
+        tiles.group.updateMatrixWorld(true);
+        y0 = hitY(0, 0) ?? y0;
+      }
+    }
+    // Never measured (tiles too slow, or the page was hidden and its timers throttled): 0 is close enough by the sea,
+    // but in the mountains it would put the whole flight underground, so fall back to the city's rough height.
+    if (y0 === null && typeof city.approxGroundM === 'number') {
+      console.warn(`${o.id ?? 'city'}: ground not measured, flying from approxGroundM ${city.approxGroundM} m`);
+      y0 = city.approxGroundM;
+    }
+    groundM = y0 ?? 0;
   }
   tiles.errorTarget = baseErr;
 

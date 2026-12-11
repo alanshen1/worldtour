@@ -164,12 +164,13 @@ async function warmDrawGradually(st, wcam, signal, perFrame = 8) {
   const scene = st.world.scene, items = [];
   scene.traverseVisible((o) => { if (o.isMesh || o.isPoints || o.isLine) items.push(o); });
   if (!items.length) return;
-  for (const o of items) o.visible = false;
+  for (const o of items) { o.visible = false; o.userData.warmed = true; }   // warmNewTiles() takes those that come later
   try {
     for (let i = 0; i < items.length; i += perFrame) {
       if (signal?.aborted) return;
       const end = Math.min(i + perFrame, items.length);
-      for (let j = i; j < end; j++) items[j].visible = true;
+      // not culled: what the portal shows first lies partly outside this camera's view (openingCam)
+      for (let j = i; j < end; j++) { items[j].visible = true; items[j].userData.culled = items[j].frustumCulled; items[j].frustumCulled = false; }
       const t0 = PERF ? performance.now() : 0;
       try {
         renderer.setRenderTarget(warmRT);
@@ -177,12 +178,54 @@ async function warmDrawGradually(st, wcam, signal, perFrame = 8) {
         renderer.clippingPlanes = []; renderer.render(scene, wcam);          // as flown, after the crossing
       } finally { renderer.setRenderTarget(null); renderer.clippingPlanes = []; }
       if (PERF) perfAdd('warm', performance.now() - t0);
-      for (let j = i; j < end; j++) items[j].visible = false;
+      for (let j = i; j < end; j++) { items[j].visible = false; items[j].frustumCulled = items[j].userData.culled; }
       await new Promise((r) => requestAnimationFrame(r));
     }
   } finally {
     for (const o of items) o.visible = true;
   }
+}
+
+/**
+ * Where the portal's camera will stand in city `st` when the portal opens on it: the camera of the city being flown at
+ * the point of its flight where the portal opens (0.66 of the way, or where it is now if past that), carried through
+ * the portal as portalCam() does.
+ */
+const openCam = new THREE.PerspectiveCamera(), openP = new THREE.Vector3(), openQ = new THREE.Quaternion(), openS = new THREE.Vector3(1, 1, 1), openM = new THREE.Matrix4();
+function openingCam(st) {
+  if (!cur || cur === st) return null;
+  pose(cur, Math.max(cur.t, 0.66), openP, openQ);
+  openM.compose(openP, openQ, openS.set(1, 1, 1)).premultiply(cur.exitInv).premultiply(st.entry).decompose(openCam.position, openCam.quaternion, openS);
+  openCam.projectionMatrix.copy(cam.projectionMatrix); openCam.projectionMatrixInverse.copy(cam.projectionMatrixInverse);
+  openCam.aspect = cam.aspect; openCam.near = cam.near; openCam.far = cam.far; openCam.updateMatrixWorld();
+  return openCam;
+}
+/**
+ * A city waiting behind the closed portal goes on loading (refineNext), and the tiles that arrive then were not there
+ * for the warm-up drawing above: the frame in which the portal opened uploaded all of them at once, 80 to 150 meshes
+ * with their textures, and took 100 to 190 ms. So while the city waits, a few of its new meshes are drawn each frame
+ * into the same off-screen target, which uploads them. The camera sees layer WARM_LAYER only for this, so nothing else
+ * of the scene is drawn, and no object's visibility is touched (the tiles own that).
+ */
+const WARM_LAYER = 31, WARM_PER_FRAME = 3;
+const warmBatch = [];
+function warmNewTiles(st) {
+  if (SHOT || !st.tiles?.group || !st.wcam) return;
+  warmBatch.length = 0;
+  st.tiles.group.traverseVisible((o) => { if (warmBatch.length < WARM_PER_FRAME && o.isMesh && !o.userData.warmed) warmBatch.push(o); });
+  if (!warmBatch.length) return;
+  const t0 = PERF ? performance.now() : 0, wcam = st.wcam, mask = wcam.layers.mask;
+  // not culled for this one draw: the portal's camera stands a little behind this one and may see a tile this one misses
+  for (const o of warmBatch) { o.userData.warmed = true; o.layers.enable(WARM_LAYER); o.userData.culled = o.frustumCulled; o.frustumCulled = false; }
+  wcam.layers.set(WARM_LAYER);
+  try {
+    renderer.setRenderTarget(warmRT); renderer.clippingPlanes = [];
+    renderer.render(st.world.scene, wcam);
+  } finally {
+    renderer.setRenderTarget(null); wcam.layers.mask = mask;
+    for (const o of warmBatch) { o.layers.disable(WARM_LAYER); o.frustumCulled = o.userData.culled; }
+  }
+  if (PERF) perfAdd('warm', performance.now() - t0);
 }
 
 /**
@@ -323,6 +366,10 @@ async function prepare(id, signal, { urgent = false, mode = renderMode, at = 0 }
   if (!cur || SHOT) {
     renderer.setRenderTarget(warmRT); renderer.render(st.world.scene, wcam); renderer.setRenderTarget(null);
   } else {
+    // The first look through the portal is from well before the ring, so from far behind this city's entry: it
+    // shows coarser tiles than the entry view settled above, loaded (they are the parents) but never in the scene.
+    // Bring in what that camera sees now, so the warm-up drawing uploads it instead of the frame the portal opens in.
+    if (st.tiles) st.world.update(st.time, 0, wcam, openingCam(st));
     await warmDrawGradually(st, wcam, signal);
     if (signal?.aborted) { dispose(st); const e = new Error('aborted'); e.name = 'AbortError'; throw e; }
   }
@@ -450,7 +497,7 @@ function step(dt) {
     portalCam();
     next.time += dt;
     if (PERF) perfTime('tiles', () => next.world.update(next.time, dt, pcam)); else next.world.update(next.time, dt, pcam);
-  } else if (next) refineNext(dt);
+  } else if (next) { refineNext(dt); warmNewTiles(next); }
   dirty = true;
 }
 /**
@@ -464,7 +511,8 @@ function refineNext(dt) {
   if (SHOT || !next.tiles || !next.wcam) return;
   if ((next.refineWait = (next.refineWait ?? 0) + dt) < REFINE_EVERY) return;
   next.refineWait = 0;
-  if (PERF) perfTime('nextRefine', () => next.world.update(next.time, 0, next.wcam)); else next.world.update(next.time, 0, next.wcam);
+  const oc = openingCam(next);   // and what the portal will show first (see prepare), kept current as the flight moves
+  if (PERF) perfTime('nextRefine', () => next.world.update(next.time, 0, next.wcam, oc)); else next.world.update(next.time, 0, next.wcam, oc);
 }
 const ahead = new THREE.Vector3();
 /** In a real city: how far to lift the camera above the authored path to keep it clear of real roofs. It fades out
@@ -721,7 +769,7 @@ function wireUI() {
 }
 
 // ---------------------------------------------------------------- start
-let last = 0, avgMs = 16.7, lastScaleAt = 0, fastFrames = 0, creditTick = 0, lastCredits = '';
+let last = 0, avgMs = 16.7, lastScaleAt = 0, fastFrames = 0, slowMs = 0, lastDownAt = -Infinity, creditTick = 0, lastCredits = '';
 /** Google's terms ask for its name and the data providers to be on screen whenever its tiles are. */
 function showCredits() {
   const el = $('credits');
@@ -754,14 +802,18 @@ function loop(now) {
     if (PERF) perfTime('draw', draw); else draw();
     dirty = false;
     perfFrame(raw * 1000, now);
-    // keep the flight smooth without sacrificing sharpness: only step pixel ratio down on sustained < 33 fps
+    // Keep the flight smooth without giving up sharpness. Down: only when frames have stayed long (average over
+    // 30 ms) for 1.5 s on end, so the short hitch of a city arriving does not cost resolution. Up: when the average
+    // is back under 21 ms, which a 60 Hz screen (16.7 ms a frame) can reach; the old limit of 16 ms never was, so a
+    // step down was for good. After a step down it waits 20 s before trying up again, so the two do not chase.
     if (raw < 0.15) {
       avgMs = avgMs * 0.92 + raw * 1000 * 0.08;
-      if (avgMs > 30 && ratio > 1 && now - lastScaleAt > 3000) {
+      slowMs = avgMs > 30 ? slowMs + raw * 1000 : 0;
+      if (slowMs > 1500 && ratio > 1 && now - lastScaleAt > 3000) {
         ratio = Math.max(1, Number((ratio * 0.85).toFixed(2)));
-        lastScaleAt = now; fastFrames = 0; avgMs = 20; resize();
-      } else if (avgMs < 16 && ratio < MAX_RATIO) {
-        if (++fastFrames > 300 && now - lastScaleAt > 5000) {
+        lastScaleAt = lastDownAt = now; fastFrames = 0; slowMs = 0; avgMs = 20; resize();
+      } else if (avgMs < 21 && ratio < MAX_RATIO) {
+        if (++fastFrames > 300 && now - lastScaleAt > 5000 && now - lastDownAt > 20000) {
           ratio = Math.min(MAX_RATIO, Number((ratio * 1.1).toFixed(2)));
           lastScaleAt = now; fastFrames = 0; resize();
         }
@@ -788,7 +840,7 @@ if (PERF) {
     calls: renderer.info.render.calls, tris: renderer.info.render.triangles,
     geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length,
     tiles: cur?.tiles ? { ...cur.tiles.stats } : null, cache: cacheInfo(),
-    ratio, size: `${Math.round(viewW * ratio)}x${Math.round(viewH * ratio)}`, errorTarget: cur?.tiles?.errorTarget,
+    ratio, size: `${Math.round(viewW * ratio)}x${Math.round(viewH * ratio)}`, errorTarget: cur?.tiles?.errorTarget, terrainErrorTarget: cur?.tiles?.terrainErrorTarget,
   }));
 }
 async function start() {

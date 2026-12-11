@@ -5,6 +5,7 @@
 export default {
   kind: 'tiles',
   lat: 41.8887, lon: -87.6225,   // on the river between the Columbus and Michigan bridges: every alt is above the water
+  approxGroundM: 141,   // measured ground at the origin; used only if the live measurement fails
   duration: 62,
   look: {
     sky: { top: 0x2f68b8, horizon: 0xd8e4ee, bottom: 0xa8b8c4, haze: 0.4 },

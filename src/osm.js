@@ -244,7 +244,11 @@ export function createRoofGrid(cell = 12) {
   };
 }
 
-// scratch arrays for osmBuildingsPlugin, grown as needed and reused from tile to tile (no garbage per tile)
+// scratch arrays for osmBuildingsPlugin, grown as needed and reused from tile to tile (no garbage per tile).
+// They are shared by every city, and a tile's work hands the thread back part-way through, so only ONE tile may be
+// worked on at a time across all cities: two cities are loading at once (the one flown and the one behind the portal),
+// and a second tile starting in the gap would overwrite the first one's numbers. tileChain is that single queue.
+let tileChain = Promise.resolve();
 let sX = new Float32Array(0), sY = new Float32Array(0), sZ = new Float32Array(0);
 let bMinY = new Float32Array(0), bMaxY = new Float32Array(0), bMinX = new Float32Array(0), bMaxX = new Float32Array(0);
 let bMinZ = new Float32Array(0), bMaxZ = new Float32Array(0), bSumX = new Float64Array(0), bSumZ = new Float64Array(0);
@@ -439,13 +443,12 @@ export function osmBuildingsPlugin(baseMat, exclusions, osmTiles, roofs = null, 
       for (const mesh of meshes) { await buildMesh(mesh); if (due()) await pause(); }
     } finally { endSlice(); }
   }
-  let chain = Promise.resolve();   // one tile at a time
   return {
     name: 'OSM_PBR_BUILDINGS_PLUGIN',
     priority: -50,
     processTileModel(scene) {
-      const job = chain.then(() => buildTile(scene));
-      chain = job.catch(() => {});   // a tile that fails is the library's to report; the next one still gets its turn
+      const job = tileChain.then(() => buildTile(scene));   // one tile at a time, whichever city it belongs to
+      tileChain = job.catch(() => {});   // a tile that fails is the library's to report; the next one still gets its turn
       return job;
     },
   };
@@ -473,7 +476,9 @@ function terrainShadowPlugin() {
 function abortError() { const e = new Error('aborted'); e.name = 'AbortError'; return e; }
 
 function makeIonPlugin(key, assetId) {
-  const ion = new CesiumIonAuthPlugin({ apiToken: key, assetId: String(assetId), autoRefreshToken: true });
+  // useRecommendedSettings: false, or the terrain plugin ion registers sets tiles.errorTarget = 2 when the root loads,
+  // which undid the detail chosen below and loaded twice the terrain and ground photos (the same trap as in tiles.js)
+  const ion = new CesiumIonAuthPlugin({ apiToken: key, assetId: String(assetId), autoRefreshToken: true, useRecommendedSettings: false });
   if (!key) {
     const auth = ion.auth;
     auth.refreshToken = (options) => (auth._tokenRefreshPromise ??= fetch(auth.authURL, options)
@@ -519,6 +524,7 @@ export async function buildOsmCity(city, renderer, o = {}) {
   // 1. Cesium World Terrain + Bing Maps Aerial imagery overlay
   const terrainTiles = new TilesRenderer();
   terrainTiles.errorTarget = shot ? 2 : 4;
+  const TERRAIN_SHARE = terrainTiles.errorTarget / (shot ? 6 : 8);   // terrain detail as a share of the buildings' setting
   terrainTiles.loadSiblings = true;
   terrainTiles.userData = { priority: typeof o.priority === 'number' ? o.priority : 0 };
   terrainTiles.registerPlugin(makeIonPlugin(key, ION_TERRAIN_ASSET));
@@ -574,8 +580,11 @@ export async function buildOsmCity(city, renderer, o = {}) {
       for (const k in b) if (typeof b[k] === 'number') s[k] = (s[k] || 0) + b[k];
       return s;
     },
+    // one detail setting for the city: the buildings take it as given, the terrain keeps its own finer share of it
+    // (so a coarse, quick first load coarsens the ground too, and restoring the setting restores both)
     get errorTarget() { return osmTiles.errorTarget; },
-    set errorTarget(v) { osmTiles.errorTarget = v; },
+    set errorTarget(v) { osmTiles.errorTarget = v; terrainTiles.errorTarget = v * TERRAIN_SHARE; },
+    get terrainErrorTarget() { return terrainTiles.errorTarget; },
     addEventListener(type, fn) {
       listeners.add([type, fn]);
       terrainTiles.addEventListener(type, fn);
@@ -656,16 +665,10 @@ export async function buildOsmCity(city, renderer, o = {}) {
     throw new Error('Cesium World Terrain / OSM Buildings did not answer (requires a Cesium ion token)');
   }
 
-  probe.position.set(0, 900, 1); probe.lookAt(0, 0, 0);
-  await settle(probe, Math.min(o.timeout ?? 12000, 8000), signal);
-  if (signal?.aborted) cleanupOnAbort();
-  terrainTiles.group.updateMatrixWorld(true);
-  osmTiles.group.updateMatrixWorld(true);
-
-  const ray = new THREE.Raycaster(); ray.firstHitOnly = true; ray.far = 6500;
+  const ray = new THREE.Raycaster(); ray.firstHitOnly = true; ray.far = 12000;
   const down = new THREE.Vector3(0, -1, 0), from = new THREE.Vector3(), hits = [];
   const hitTerrainY = (x, z) => {
-    hits.length = 0; from.set(x, 6000, z); ray.set(from, down);
+    hits.length = 0; from.set(x, 10000, z); ray.set(from, down);
     ray.intersectObject(terrainTiles.group, true, hits);
     return hits.length ? hits[0].point.y : null;
   };
@@ -676,7 +679,7 @@ export async function buildOsmCity(city, renderer, o = {}) {
   // bounding sphere is within FINE_TILE_RADIUS is level 13 or finer, good to a few metres.
   const FINE_TILE_RADIUS = 2000;
   const hitTerrainFineY = (x, z) => {
-    hits.length = 0; from.set(x, 6000, z); ray.set(from, down);
+    hits.length = 0; from.set(x, 10000, z); ray.set(from, down);
     ray.intersectObject(terrainTiles.group, true, hits);
     if (!hits.length) return null;
     const mesh = hits[0].object, sphere = mesh?.geometry?.boundingSphere;
@@ -692,7 +695,7 @@ export async function buildOsmCity(city, renderer, o = {}) {
     for (const hb of heroBounds) {
       const dx = x - hb.obj.position.x, dz = z - hb.obj.position.z;
       if (dx * dx + dz * dz > hb.r * hb.r) continue;
-      heroHits.length = 0; from.set(x, 6000, z); ray.set(from, down);
+      heroHits.length = 0; from.set(x, 10000, z); ray.set(from, down);
       ray.intersectObject(hb.obj, true, heroHits);   // sorted nearest first: from above, that is the highest point
       if (heroHits.length && (top === null || heroHits[0].point.y > top)) top = heroHits[0].point.y;
     }
@@ -706,7 +709,43 @@ export async function buildOsmCity(city, renderer, o = {}) {
     return top;
   };
 
-  const groundM = typeof city.groundM === 'number' ? city.groundM : (hitTerrainY(0, 0) ?? 0);
+  let groundM;
+  if (typeof city.groundM === 'number') {
+    groundM = city.groundM;
+  } else {
+    const probeMs = Math.min(o.timeout ?? 12000, 8000);
+    probe.position.set(0, 900, 1); probe.lookAt(0, 0, 0);
+    await settle(probe, probeMs, signal);
+    if (signal?.aborted) cleanupOnAbort();
+    terrainTiles.group.updateMatrixWorld(true);
+    osmTiles.group.updateMatrixWorld(true);
+    let y0 = hitTerrainY(0, 0);
+    if (y0 === null || y0 > 750) {
+      const savedFar = probe.far;
+      probe.far = Math.max(savedFar, 14000); probe.updateProjectionMatrix();
+      probe.position.set(0, 10000, 1); probe.lookAt(0, 0, 0);
+      await settle(probe, Math.min(probeMs, 5000), signal);
+      if (signal?.aborted) cleanupOnAbort();
+      terrainTiles.group.updateMatrixWorld(true);
+      y0 = hitTerrainY(0, 0) ?? y0;
+      if (y0 !== null) {
+        probe.far = savedFar; probe.updateProjectionMatrix();
+        probe.position.set(0, y0 + 900, 1); probe.lookAt(0, y0, 0);
+        await settle(probe, probeMs, signal);
+        if (signal?.aborted) cleanupOnAbort();
+        terrainTiles.group.updateMatrixWorld(true);
+        osmTiles.group.updateMatrixWorld(true);
+        y0 = hitTerrainY(0, 0) ?? y0;
+      }
+    }
+    // Never measured (tiles too slow, or the page was hidden and its timers throttled): 0 is close enough by the sea,
+    // but in the mountains it would put the whole flight underground, so fall back to the city's rough height.
+    if (y0 === null && typeof city.approxGroundM === 'number') {
+      console.warn(`${o.id ?? 'city'}: ground not measured, flying from approxGroundM ${city.approxGroundM} m`);
+      y0 = city.approxGroundM;
+    }
+    groundM = y0 ?? 0;
+  }
 
   // Place flight path & focus using the exact aligned local ENU transform
   const toLocal = (lat, lon, alt) => WGS84_ELLIPSOID.getCartographicToPosition(lat * D2R, lon * D2R, groundM + alt, new THREE.Vector3()).applyMatrix4(terrainTiles.group.matrixWorld);
