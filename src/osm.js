@@ -665,16 +665,10 @@ export async function buildOsmCity(city, renderer, o = {}) {
     throw new Error('Cesium World Terrain / OSM Buildings did not answer (requires a Cesium ion token)');
   }
 
-  probe.position.set(0, 900, 1); probe.lookAt(0, 0, 0);
-  await settle(probe, Math.min(o.timeout ?? 12000, 8000), signal);
-  if (signal?.aborted) cleanupOnAbort();
-  terrainTiles.group.updateMatrixWorld(true);
-  osmTiles.group.updateMatrixWorld(true);
-
-  const ray = new THREE.Raycaster(); ray.firstHitOnly = true; ray.far = 6500;
+  const ray = new THREE.Raycaster(); ray.firstHitOnly = true; ray.far = 12000;
   const down = new THREE.Vector3(0, -1, 0), from = new THREE.Vector3(), hits = [];
   const hitTerrainY = (x, z) => {
-    hits.length = 0; from.set(x, 6000, z); ray.set(from, down);
+    hits.length = 0; from.set(x, 10000, z); ray.set(from, down);
     ray.intersectObject(terrainTiles.group, true, hits);
     return hits.length ? hits[0].point.y : null;
   };
@@ -685,7 +679,7 @@ export async function buildOsmCity(city, renderer, o = {}) {
   // bounding sphere is within FINE_TILE_RADIUS is level 13 or finer, good to a few metres.
   const FINE_TILE_RADIUS = 2000;
   const hitTerrainFineY = (x, z) => {
-    hits.length = 0; from.set(x, 6000, z); ray.set(from, down);
+    hits.length = 0; from.set(x, 10000, z); ray.set(from, down);
     ray.intersectObject(terrainTiles.group, true, hits);
     if (!hits.length) return null;
     const mesh = hits[0].object, sphere = mesh?.geometry?.boundingSphere;
@@ -701,7 +695,7 @@ export async function buildOsmCity(city, renderer, o = {}) {
     for (const hb of heroBounds) {
       const dx = x - hb.obj.position.x, dz = z - hb.obj.position.z;
       if (dx * dx + dz * dz > hb.r * hb.r) continue;
-      heroHits.length = 0; from.set(x, 6000, z); ray.set(from, down);
+      heroHits.length = 0; from.set(x, 10000, z); ray.set(from, down);
       ray.intersectObject(hb.obj, true, heroHits);   // sorted nearest first: from above, that is the highest point
       if (heroHits.length && (top === null || heroHits[0].point.y > top)) top = heroHits[0].point.y;
     }
@@ -715,7 +709,43 @@ export async function buildOsmCity(city, renderer, o = {}) {
     return top;
   };
 
-  const groundM = typeof city.groundM === 'number' ? city.groundM : (hitTerrainY(0, 0) ?? 0);
+  let groundM;
+  if (typeof city.groundM === 'number') {
+    groundM = city.groundM;
+  } else {
+    const probeMs = Math.min(o.timeout ?? 12000, 8000);
+    probe.position.set(0, 900, 1); probe.lookAt(0, 0, 0);
+    await settle(probe, probeMs, signal);
+    if (signal?.aborted) cleanupOnAbort();
+    terrainTiles.group.updateMatrixWorld(true);
+    osmTiles.group.updateMatrixWorld(true);
+    let y0 = hitTerrainY(0, 0);
+    if (y0 === null || y0 > 750) {
+      const savedFar = probe.far;
+      probe.far = Math.max(savedFar, 14000); probe.updateProjectionMatrix();
+      probe.position.set(0, 10000, 1); probe.lookAt(0, 0, 0);
+      await settle(probe, Math.min(probeMs, 5000), signal);
+      if (signal?.aborted) cleanupOnAbort();
+      terrainTiles.group.updateMatrixWorld(true);
+      y0 = hitTerrainY(0, 0) ?? y0;
+      if (y0 !== null) {
+        probe.far = savedFar; probe.updateProjectionMatrix();
+        probe.position.set(0, y0 + 900, 1); probe.lookAt(0, y0, 0);
+        await settle(probe, probeMs, signal);
+        if (signal?.aborted) cleanupOnAbort();
+        terrainTiles.group.updateMatrixWorld(true);
+        osmTiles.group.updateMatrixWorld(true);
+        y0 = hitTerrainY(0, 0) ?? y0;
+      }
+    }
+    // Never measured (tiles too slow, or the page was hidden and its timers throttled): 0 is close enough by the sea,
+    // but in the mountains it would put the whole flight underground, so fall back to the city's rough height.
+    if (y0 === null && typeof city.approxGroundM === 'number') {
+      console.warn(`${o.id ?? 'city'}: ground not measured, flying from approxGroundM ${city.approxGroundM} m`);
+      y0 = city.approxGroundM;
+    }
+    groundM = y0 ?? 0;
+  }
 
   // Place flight path & focus using the exact aligned local ENU transform
   const toLocal = (lat, lon, alt) => WGS84_ELLIPSOID.getCartographicToPosition(lat * D2R, lon * D2R, groundM + alt, new THREE.Vector3()).applyMatrix4(terrainTiles.group.matrixWorld);

@@ -341,10 +341,10 @@ export async function buildTilesCity(city, renderer, o = {}) {
   if (signal?.aborted) cleanupOnAbort();
   if (!tiles.root) { tiles.dispose(); world.dispose(); throw new Error('the 3D tiles did not answer (check the Google key or Cesium ion token)'); }
 
-  const ray = new THREE.Raycaster(); ray.firstHitOnly = true; ray.far = 6500;
+  const ray = new THREE.Raycaster(); ray.firstHitOnly = true; ray.far = 12000;
   const down = new THREE.Vector3(0, -1, 0), from = new THREE.Vector3(), hits = [];
   const hitY = (x, z) => {
-    hits.length = 0; from.set(x, 6000, z); ray.set(from, down);
+    hits.length = 0; from.set(x, 10000, z); ray.set(from, down);
     ray.intersectObject(tiles.group, true, hits);
     return hits.length ? hits[0].point.y : null;
   };
@@ -354,11 +354,38 @@ export async function buildTilesCity(city, renderer, o = {}) {
     tiles.group.updateMatrixWorld(true);
     groundM = city.groundM;
   } else {
+    const probeMs = shot ? (o.timeout ?? 120000) : Math.min(o.timeout ?? 12000, 10000);
     probe.position.set(0, 900, 1); probe.lookAt(0, 0, 0);
-    await settle(probe, shot ? (o.timeout ?? 120000) : Math.min(o.timeout ?? 12000, 10000), signal);
+    await settle(probe, probeMs, signal);
     if (signal?.aborted) cleanupOnAbort();
     tiles.group.updateMatrixWorld(true);
-    groundM = hitY(0, 0) ?? 0;
+    let y0 = hitY(0, 0);
+    // High-altitude origins (mountains, plateaus > 750 m): y = 900 sits below or near the ground,
+    // so rise above Everest to find the terrain first, then settle close above it for exact groundM.
+    if (y0 === null || y0 > 750) {
+      const savedFar = probe.far;
+      probe.far = Math.max(savedFar, 14000); probe.updateProjectionMatrix();
+      probe.position.set(0, 10000, 1); probe.lookAt(0, 0, 0);
+      await settle(probe, Math.min(probeMs, 6000), signal);
+      if (signal?.aborted) cleanupOnAbort();
+      tiles.group.updateMatrixWorld(true);
+      y0 = hitY(0, 0) ?? y0;
+      if (y0 !== null) {
+        probe.far = savedFar; probe.updateProjectionMatrix();
+        probe.position.set(0, y0 + 900, 1); probe.lookAt(0, y0, 0);
+        await settle(probe, probeMs, signal);
+        if (signal?.aborted) cleanupOnAbort();
+        tiles.group.updateMatrixWorld(true);
+        y0 = hitY(0, 0) ?? y0;
+      }
+    }
+    // Never measured (tiles too slow, or the page was hidden and its timers throttled): 0 is close enough by the sea,
+    // but in the mountains it would put the whole flight underground, so fall back to the city's rough height.
+    if (y0 === null && typeof city.approxGroundM === 'number') {
+      console.warn(`${o.id ?? 'city'}: ground not measured, flying from approxGroundM ${city.approxGroundM} m`);
+      y0 = city.approxGroundM;
+    }
+    groundM = y0 ?? 0;
   }
   tiles.errorTarget = baseErr;
 
