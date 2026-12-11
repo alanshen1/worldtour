@@ -271,7 +271,9 @@ export async function buildTilesCity(city, renderer, o = {}) {
   const shot = !!o.shot, signal = o.signal, liveLook = !shot || !!o.liveLook;
   const look = city.look ?? {}, world = createWorld({ ...look, stars: 0, lit: false, shadows: false, env: 0 });
   const tiles = makeTiles(look, shot, renderer, liveLook);
-  if (typeof o.priority === 'number') tiles.userData.priority = o.priority;
+  // o.prio, when given, is an object the engine keeps: raising its priority mid-build (hurry) reaches this tileset
+  if (o.prio) tiles.userData = o.prio;
+  else if (typeof o.priority === 'number') tiles.userData.priority = o.priority;
   tiles.registerPlugin(new ReorientationPlugin({ lat: city.lat * D2R, lon: city.lon * D2R, height: 0, recenter: true }));
   world.add(tiles.group);
 

@@ -115,7 +115,7 @@ export function facadeMat(o = {}) {
 /** A mesh at a position. Casts and receives shadows unless told otherwise. */
 export function mesh(geo, material, x = 0, y = 0, z = 0, o = {}) {
   const m = new THREE.Mesh(geo, material); m.position.set(x, y, z);
-  m.castShadow = o.cast ?? true; m.receiveShadow = o.receive ?? true;
+  m.castShadow = o.cast ?? true; m.receiveShadow = o.receive ?? true; if (o.cast === false) m.userData.noCast = true;
   if (o.ry) m.rotation.y = o.ry; if (o.rx) m.rotation.x = o.rx; if (o.rz) m.rotation.z = o.rz;
   if (o.scale) Array.isArray(o.scale) ? m.scale.set(...o.scale) : m.scale.setScalar(o.scale);
   return m;
@@ -173,7 +173,7 @@ export function instances(geo, material, items, o = {}) {
     d.scale.set(it.sx ?? it.s ?? 1, it.sy ?? it.s ?? 1, it.sz ?? it.s ?? 1); d.updateMatrix(); im.setMatrixAt(i, d.matrix);
     if (it.color !== undefined) im.setColorAt(i, c.set(it.color));
   });
-  im.castShadow = o.cast ?? true; im.receiveShadow = o.receive ?? true; im.frustumCulled = false;
+  im.castShadow = o.cast ?? true; im.receiveShadow = o.receive ?? true; im.frustumCulled = false; if (o.cast === false) im.userData.noCast = true;
   return im;
 }
 const UNIT_BOX = () => new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);

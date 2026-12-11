@@ -11,10 +11,17 @@ export function serve(port = 8000) {
     if (rel.endsWith('/')) rel += 'index.html';
     const file = path.join(root, rel);
     if (!file.startsWith(root + path.sep)) return say(403, 'forbidden');
-    fs.readFile(file, (err, body) => {
-      if (err) return say(404, 'not found');
-      const cache = rel.startsWith('/vendor/') ? 'public, max-age=86400' : 'no-cache';
-      res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': cache }); res.end(body);
+    // Every file is revalidated on each load (no-cache + Last-Modified): after a `git pull` the browser picks up the new
+    // vendor/ and src/ files at once, and an unchanged file costs only a 304.
+    fs.stat(file, (err, st) => {
+      if (err || !st.isFile()) return say(404, 'not found');
+      const modified = new Date(Math.floor(st.mtimeMs / 1000) * 1000).toUTCString();
+      const since = Date.parse(req.headers['if-modified-since'] || '');
+      if (!Number.isNaN(since) && since >= Math.floor(st.mtimeMs / 1000) * 1000) { res.writeHead(304, { 'Cache-Control': 'no-cache', 'Last-Modified': modified }); return res.end(); }
+      fs.readFile(file, (err2, body) => {
+        if (err2) return say(404, 'not found');
+        res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'Last-Modified': modified }); res.end(body);
+      });
     });
   });
   return new Promise((ok, no) => { server.on('error', no); server.listen(port, '127.0.0.1', () => ok(server)); });
