@@ -1,132 +1,132 @@
-# 世界巡游 World Tour
+# World Tour
 
-一场不用操作的飞行：镜头自动飞过一座真实的城市或一处自然奇观，尽头是一道传送门，门里就是下一站——穿过去，继续飞。全程 38 站：23 座城市，加上海滨小城、峡湾、峡谷和雪山。
+A flight you don't have to steer: the camera flies itself over a real city or natural wonder, and at the end of the route there is a portal with the next stop inside it. Fly through and keep going. The tour has 38 stops: 23 cities, plus seaside towns, fjords, canyons and high mountains.
 
-纽约 → 伦敦 → 悉尼 → 台北 → 东京 → 罗马 → 旧金山 → 巴黎 → 檀香山 → 墨尔本 → 奥克兰 → 奥斯陆 → 巴塞罗那 → 华盛顿 → 芝加哥 → 福冈 → 京都 → 香港 → 开普敦 → 里约热内卢 → 温哥华 → 布达佩斯 → 新加坡 → 摩纳哥 → 里斯本 → 皇后镇 → 那不勒斯 → 苏黎世 → 盖朗厄尔峡湾 → 罗弗敦群岛 → 米尔福德峡湾 → 卢卡拉 / 珠穆朗玛峰 → 格伦峡谷 / 马蹄湾 → 科罗拉多大峡谷 → 雅鲁藏布大峡谷 → 因特拉肯 / 劳特布龙嫩 → 策马特 / 马特洪峰 → 班夫 / 露易丝湖 → 回到纽约，循环往复。
+New York → London → Sydney → Taipei → Tokyo → Rome → San Francisco → Paris → Honolulu → Melbourne → Auckland → Oslo → Barcelona → Washington, D.C. → Chicago → Fukuoka → Kyoto → Hong Kong → Cape Town → Rio de Janeiro → Vancouver → Budapest → Singapore → Monaco → Lisbon → Queenstown → Naples → Zürich → Geirangerfjord → Lofoten → Milford Sound → Lukla & Everest → Glen Canyon & Horseshoe Bend → Grand Canyon → Yarlung Tsangpo Grand Canyon → Interlaken & Lauterbrunnen → Zermatt & Matterhorn → Banff & Lake Louise → back to New York, round and round.
 
-灵感来自 Ethan Mollick 的 [Portals](https://github.com/emollick/ai-portals)。本仓库没有使用它的代码，是按同样的思路从零写的一个小引擎。
+Inspired by Ethan Mollick's [Portals](https://github.com/emollick/ai-portals). This repository uses none of its code; it is a small engine written from scratch on the same idea.
 
-- **真实的城市和山水。** 默认画面来自 [Google 写实 3D 瓦片](https://developers.google.com/maps/documentation/tile/3d-tiles)（航拍建模），镜头沿着真实街道、峡湾水道和山谷飞行，都是白天的航拍照片。从海平面的摩纳哥到海拔 5000 多米的珠峰脚下，起点高度由引擎实测。Google 在北京、上海、首尔、莫斯科、迪拜、伊斯坦布尔、吉隆坡没有 3D 建筑，所以巡游选的是有覆盖的城市。
-- **两种画面模式。** 除了实景航拍，还有矢量精模：真实地形和航拍底图，加上按 OpenStreetMap 轮廓生成的建筑和手工搭的地标模型。按 M 切换，见下文。
-- **两个世界同时在跑。** 屏幕上的城市和传送门后面的城市都在实时渲染，所以穿门时没有切换、没有淡入淡出。
-- **纯静态网站。** 用到的库只有 [three.js](https://threejs.org) 和 [3d-tiles-renderer](https://github.com/NASA-AMMOS/3DTilesRendererJS)，都已放在 `vendor/` 里，不需要安装或构建任何东西。
+- **Real cities and landscapes.** The default picture comes from [Google Photorealistic 3D Tiles](https://developers.google.com/maps/documentation/tile/3d-tiles) (models built from aerial photography). The camera flies along real streets, fjord waterways and valleys, all in daytime aerial imagery. From sea-level Monaco to the foot of Everest at over 5,000 m, the engine measures the starting height itself. Google has no 3D buildings in Beijing, Shanghai, Seoul, Moscow, Dubai, Istanbul or Kuala Lumpur, so the tour uses cities that are covered.
+- **Two picture modes.** Besides the photorealistic aerial view there is a vector mode: real terrain and aerial imagery, plus buildings generated from OpenStreetMap footprints and hand-built landmark models. Press M to switch; see below.
+- **Two worlds running at once.** The city on screen and the city behind the portal are both rendered live, so going through a portal has no cut and no fade.
+- **A purely static site.** The only libraries are [three.js](https://threejs.org) and [3d-tiles-renderer](https://github.com/NASA-AMMOS/3DTilesRendererJS), both already in `vendor/`. Nothing to install or build.
 
-## 运行
+## Running
 
-需要 [Node](https://nodejs.org) 18 以上，仅用来在本机起一个静态文件服务器：
+You need [Node](https://nodejs.org) 18 or later, only to run a local static file server:
 
 ```
 npm start
 ```
 
-然后打开 http://localhost:8000 ，在弹出的框里填访问 token（见下一节）。端口被占用时换一个：`PORT=8010 npm start` 或 `node tools/serve.mjs 8010`。这个服务器让浏览器每次都重新校验文件，`git pull` 之后刷新页面就是新版本。
+Then open http://localhost:8000 and enter an access token in the box that pops up (see the next section). If the port is taken, use another one: `PORT=8010 npm start` or `node tools/serve.mjs 8010`. This server makes the browser revalidate every file on each load, so after a `git pull` a page refresh shows the new version.
 
-也可以用任何静态服务器（比如 `python3 -m http.server`），或者直接部署到 GitHub Pages：仓库 Settings → Pages → Deploy from a branch → `main` / root。
+Any other static server works too (for example `python3 -m http.server`), or deploy straight to GitHub Pages: repository Settings → Pages → Deploy from a branch → `main` / root.
 
-这个页面不能在 claude.ai 的预览里看：那里的安全策略会拦截对 Google 和 Cesium 的请求。
+The page can't be viewed in the claude.ai preview: its security policy blocks requests to Google and Cesium.
 
-## 访问 token
+## Access token
 
-城市画面需要下面两种 token 之一，打开网站时会弹出输入框让你填。它只保存在这台设备的浏览器里，不会进入代码仓库；也可以在网址后加 `?key=...`。
+The city views need one of the two tokens below; the site asks for it in a box when it opens. It is stored only in this device's browser and never goes into the repository. You can also add `?key=...` to the URL.
 
-**Cesium ion（推荐，免费）**：在 [ion.cesium.com](https://ion.cesium.com) 用邮箱注册免费账号，不用信用卡。打开 Access Tokens 页面，复制默认 token（以 `eyJ` 开头）。Google 的写实 3D 瓦片已包含在 ion 账号里，免费账号每月有 1000 次根瓦片额度，限个人非商业用途；每进入一座城市大约用掉一次。两种画面模式都能用。
+**Cesium ion (recommended, free):** sign up for a free account with your email at [ion.cesium.com](https://ion.cesium.com); no credit card needed. Open the Access Tokens page and copy the default token (it starts with `eyJ`). Google Photorealistic 3D Tiles are included in an ion account; a free account gets 1,000 root-tile requests a month, for personal non-commercial use. Entering a city uses about one. Works with both picture modes.
 
-**Google Map Tiles API key**：在 Google Cloud Console 开通 Map Tiles API 和结算，新建 key（以 `AIza` 开头），并在“应用限制”里只允许你自己的网址使用。Google 按请求量计费，有每月免费额度，以 Google 当前公布的价格为准。只能用实景航拍模式。
+**Google Map Tiles API key:** in the Google Cloud Console, enable the Map Tiles API and billing, create a key (it starts with `AIza`), and under "Application restrictions" allow only your own site. Google bills by request with a monthly free allowance; see Google's current pricing. Works with the photorealistic mode only.
 
-画面里会显示 Google 和数据提供方的署名，这是使用条款要求的，请不要去掉。
+The picture shows attributions for Google and the data providers. The terms of use require them; please don't remove them.
 
-## 操作
+## Controls
 
-| 按键 | 作用 |
+| Key | Action |
 |---|---|
-| 空格 | 暂停 |
-| → | 快进到下一道传送门 |
-| I 或 C | 城市列表，点一座城市就飞过去；Esc 关闭 |
-| M | 切换画面模式：实景航拍 / 矢量精模 |
-| S | 声音开关（默认关闭） |
-| F | 全屏 |
+| Space | Pause |
+| → | Skip ahead to the next portal |
+| I or C | City list; click a city to fly there. Esc closes it |
+| M | Switch picture mode: photorealistic / vector |
+| S | Sound on/off (off by default) |
+| F | Fullscreen |
 
-移动鼠标，屏幕下方会出现同样功能的按钮和速度滑块。
+Move the mouse and buttons for the same actions, plus a speed slider, appear at the bottom of the screen.
 
-## 画面模式
+## Picture modes
 
-**实景航拍**（默认）：Google 写实 3D 瓦片，楼、桥、树都是航拍照片建的模，最像真的。低空快速飞行时，高清瓦片有时来不及加载，近处会短暂模糊。
+**Photorealistic** (default): Google Photorealistic 3D Tiles. Buildings, bridges and trees are all modeled from aerial photos; this is the most lifelike. During fast low-altitude flight the high-detail tiles sometimes can't load in time, and nearby areas are briefly blurry.
 
-**矢量精模**（需要 Cesium ion token）：Cesium 世界地形 + Bing 航拍底图 + OpenStreetMap 建筑轮廓。建筑由着色器画出玻璃幕墙和石材立面，边缘干净，有实时阴影。下面这些地标换成了手工搭的模型：
+**Vector** (needs a Cesium ion token): Cesium World Terrain + Bing aerial imagery + OpenStreetMap building footprints. Shaders draw glass curtain walls and stone facades on the buildings, with clean edges and real-time shadows. These landmarks are replaced by hand-built models:
 
-| 城市 | 地标 |
+| City | Landmarks |
 |---|---|
-| 纽约 | 自由女神像、世贸中心一号楼、布鲁克林大桥、帝国大厦 |
-| 台北 | 台北 101、中正纪念堂 |
-| 东京 | 东京塔、彩虹桥 |
-| 巴黎 | 埃菲尔铁塔、卢浮宫玻璃金字塔 |
-| 悉尼 | 歌剧院、海港大桥 |
+| New York | Statue of Liberty, One World Trade Center, Brooklyn Bridge, Empire State Building |
+| Taipei | Taipei 101, Chiang Kai-shek Memorial Hall |
+| Tokyo | Tokyo Tower, Rainbow Bridge |
+| Paris | Eiffel Tower, Louvre Pyramid |
+| Sydney | Opera House, Harbour Bridge |
 
-其他地点在矢量模式下只有地形、底图和 OSM 建筑；峡湾、峡谷和雪山几乎没有建筑，看的就是地形本身。某座城市的矢量数据加载失败时，会自动退回实景航拍。
+Other places have only terrain, imagery and OSM buildings in vector mode; fjords, canyons and mountains have almost no buildings, so what you see is the terrain itself. If a city's vector data fails to load, it falls back to the photorealistic mode automatically.
 
-选过一次模式后会记在浏览器里。想用自己的地标模型，把 `.glb` 文件放进 `assets/landmarks/`，再按 `assets/landmarks/manifest.json` 里的说明登记。
+The browser remembers the mode once you've picked one. To use your own landmark models, put `.glb` files in `assets/landmarks/` and register them as described in `assets/landmarks/manifest.json`.
 
-## 网址参数
+## URL parameters
 
-参数写在 `#` 之前，例如 `http://localhost:8000/?debug#taipei`。
+Parameters go before the `#`, for example `http://localhost:8000/?debug#taipei`.
 
-| 写法 | 作用 |
+| Form | Effect |
 |---|---|
-| `#tokyo` 或 `?city=tokyo` | 直接从某座城市出发（城市 id 见 `src/cities/index.js`） |
-| `?next=<id>` | 第一道传送门后面换成指定城市，用来检查某一处穿门 |
-| `?key=...` | 访问 token，等同于在输入框里填 |
-| `?mode=google` / `?mode=osm` | 指定画面模式 |
-| `?debug` | 左上角显示性能读数：帧时间、每帧各部分耗时、等待中的瓦片、缓存占用。点一下读数框，复制最近 60 秒的数据 |
-| `?cache=<MB>` | 瓦片缓存上限，128–4096。不写时按机器内存自动选。缓存满了新瓦片会被拒绝，画面就会一直模糊 |
-| `?imagery=<15..21>` | 矢量模式航拍底图的最深层级，默认 19。地面出现灰色“无图像”方块时调低 |
+| `#tokyo` or `?city=tokyo` | Start from a given city (city ids are in `src/cities/index.js`) |
+| `?next=<id>` | Put a given city behind the first portal, to check one particular portal crossing |
+| `?key=...` | Access token, same as entering it in the box |
+| `?mode=google` / `?mode=osm` | Choose the picture mode |
+| `?debug` | Show performance readings at the top left: frame time, per-frame time by part, pending tiles, cache use. Click the readout to copy the last 60 seconds of data |
+| `?cache=<MB>` | Tile cache limit, 128–4096. Without it, a size is chosen from the machine's memory. When the cache is full, new tiles are refused and the picture stays blurry |
+| `?imagery=<15..21>` | Deepest aerial-imagery level in vector mode, default 19. Lower it if gray "no imagery" squares appear on the ground |
 
-## 目录
+## Layout
 
 ```
-index.html                页面
-src/main.js               引擎：飞行、传送门、画面模式、后期处理、界面
-src/tiles.js              实景航拍：加载 Google 3D 瓦片、经纬度换算、缓存与加载队列、屋顶净空
-src/osm.js                矢量精模：地形、航拍底图、OSM 建筑和立面着色器
-src/landmarks.js          矢量精模的地标模型，以及外部 .glb 模型的加载
-src/perf.js               ?debug 性能读数
-src/kit.js                公共积木：天空、雾、材质和基本形体
-src/cities/index.js       城市列表与顺序
-src/cities/*.js           每个地点一个文件：真实经纬度航线和取景点
-src/ui.css                样式
-assets/landmarks/         自定义地标模型和登记表
-vendor/three              three.js 及其 GLTF、Draco 加载器
-vendor/3d-tiles-renderer  3D 瓦片渲染库
-tools/serve.mjs           本机静态服务器
-tools/shot.mjs            给某座城市沿途截图，用来检查效果
-HANDOFF.md, handoff/      开发过程记录和各城市的航线笔记
+index.html                the page
+src/main.js               engine: flight, portals, picture modes, post-processing, UI
+src/tiles.js              photorealistic mode: loading Google 3D tiles, lat/lon conversion, cache and load queue, roof clearance
+src/osm.js                vector mode: terrain, aerial imagery, OSM buildings and facade shaders
+src/landmarks.js          vector-mode landmark models, and loading of external .glb models
+src/perf.js               ?debug performance readout
+src/kit.js                shared building blocks: sky, fog, materials and basic shapes
+src/cities/index.js       city list and order
+src/cities/*.js           one file per place: real lat/lon flight path and points of interest
+src/ui.css                styles
+assets/landmarks/         custom landmark models and their registry
+vendor/three              three.js with its GLTF and Draco loaders
+vendor/3d-tiles-renderer  3D tiles rendering library
+tools/serve.mjs           local static server
+tools/shot.mjs            takes screenshots along a city's flight, for checking it
+HANDOFF.md, handoff/      development notes and per-city flight-path notes
 ```
 
-## 原理
+## How it works
 
-**一座城市**是 `src/cities` 里的一个文件，导出 `{ kind: 'tiles', lat, lon, path, focus, duration, look }`：`path` 是镜头依次经过的一串 `[纬度, 经度, 离地高度]`，`focus` 是沿途要转头去看的地标，`look` 设定天空、雾和色调。写法见 `src/cities/new-york.js`。两种画面模式共用同一条航线。
+**A city** is one file in `src/cities` that exports `{ kind: 'tiles', lat, lon, path, focus, duration, look }`. `path` is the sequence of `[latitude, longitude, height above ground]` points the camera passes through, `focus` lists the landmarks to turn and look at along the way, and `look` sets the sky, fog and color grading. See `src/cities/new-york.js` for an example. Both picture modes share the same flight path.
 
-**起点高度。** `lat`/`lon` 是起点，航线里的高度都是相对起点地面的米数。引擎加载时在起点上空测一次地面高度；起点在高原或山谷里时（高于 750 米），先升到珠峰之上找到地形，再贴近重测。万一测不到（网络太慢，或页面在后台、定时器被浏览器限速），用城市文件里的 `approxGroundM` 代替；没写这个字段时按海平面处理，这对海边城市够用，但在山里会让整条航线钻进地下，所以起点明显高于海面的地点都要写上。
+**Starting height.** `lat`/`lon` is the starting point, and every height in the path is in meters relative to the ground there. On load, the engine measures the ground height once above the starting point. When the start is on a plateau or in a mountain valley (above 750 m), it first climbs above Everest to find the terrain, then comes closer and measures again. If the measurement fails (the network is too slow, or the page is in the background and the browser throttles its timers), the city file's `approxGroundM` is used instead. Without that field, sea level is assumed: fine for coastal cities, but in the mountains it puts the whole path underground, so every place whose start is clearly above sea level must set it.
 
-**屋顶净空。** 真实建筑和山体的高度没法事先精确知道，所以镜头每飞约 20 米就测一次脚下和前方的高度，离得太近就平滑抬高；快到传送门时（航程 86%–95%）抬高会逐渐收回，所以航线最后一段必须本身就高于地形。因为是垂直向下测的，镜头飞不到桥下或悬挑结构下面。
+**Roof clearance.** The heights of real buildings and mountains can't be known exactly in advance, so about every 20 m of flight the camera measures the height below it and ahead, and lifts smoothly when it gets too close. Near the portal (86%–95% of the flight) the lift is gradually taken back, so the last stretch of the path must clear the terrain on its own. Because the measurement points straight down, the camera can't fly under bridges or overhangs.
 
-**传送门**立在飞行路线的终点。每一帧先用第二台相机把下一座城市画满整个画面，再清掉深度、画当前城市；传送门的圆面只写深度不写颜色，于是当前城市在那里被“挖”出一个洞，露出后面的下一座城市。第二台相机的位置由“镜头相对传送门的位置”换算到“下一座城市的入口”得到，所以镜头穿过圆面的那一刻，两边画面完全重合，直接换场即可。
+**The portal** stands at the end of the flight path. Every frame, a second camera first draws the next city over the whole screen; then the depth is cleared and the current city is drawn. The portal's disc writes depth but no color, so it "cuts" a hole in the current city through which the next city shows. The second camera's position is the camera's position relative to the portal, mapped onto the next city's entrance, so at the moment the camera passes through the disc the two pictures line up exactly and the scene can simply switch.
 
-**加载。** 进入一座城市约 12 秒后，开始加载下一座城市；按快进或点选城市时立即开始。如果飞到门前还没准备好，飞行会减速等一等。瓦片缓存的大小按机器内存自动选，城市的卸载、着色器预热这类耗时的工作会分摊到多帧里做，减少卡顿。机器跟不上时（连续 1.5 秒平均帧时间超过 30 毫秒），渲染的像素比会逐级降低，最低到 0.6；降到 0.75 或更低时，太阳不再投射阴影。帧率恢复后分辨率会慢慢升回去，阴影则在本次访问里不再打开。
+**Loading.** About 12 seconds after entering a city, the next one starts loading; skipping ahead or picking a city starts it right away. If the next city isn't ready when the camera reaches the portal, the flight slows down to wait. The tile cache size is chosen from the machine's memory, and costly work such as unloading a city or warming up shaders is spread over several frames to reduce stutter. When the machine can't keep up (average frame time above 30 ms for 1.5 s straight), the render pixel ratio drops step by step, down to 0.6; at 0.75 or below, the sun stops casting shadows. Once the frame rate recovers the resolution slowly climbs back, but shadows stay off for the rest of the visit.
 
-## 添加一座城市
+## Adding a city
 
-1. 照着 `src/cities/new-york.js` 写一个 `src/cities/<id>.js`。先确认 Google 在那里有 3D 建筑，没有覆盖的城市只会显示平面卫星图。
-   - 起点放在开阔的水面或谷底，不要放在山坡上，否则所有高度都会跟着偏高。峡湾、峡谷这类地方，航点要沿水道或谷底的中线排，不能只凭印象。
-   - 起点高于海面的，写上 `approxGroundM`：用下面截图输出里的 `ground=` 值。
-2. 在 `src/cities/index.js` 的列表里加一行。
-3. 用 `node tools/shot.mjs <id> shots --overview` 沿途截图检查，图片写进 `shots/`。需要 Playwright 和 Chromium（`npm i -D playwright && npx playwright install chromium`），并且能访问瓦片服务。
-   - 默认在航程 2%、20%、40%、60%、80%、95% 处各拍一张，用 `--t 0.1,0.5` 指定位置，`--size 1920x1080` 改尺寸（默认 1280x720）。
-   - 这样拍到的是排航线用的素图（60° 广角、原始航线高度、没有后期）。输出里的 `lift=` 是镜头为避开屋顶或山体被抬高的米数，数值大说明那一段航线太低；`ground=` 是测到的起点地面高度。
-   - 记得拍航线末尾（如 `--t 0.97`）：那里不再自动抬高，`lift=` 恒为 0，航线若穿进山里只能从画面上看出来。
-   - 加 `--live` 才是访客看到的画面（46° 镜头、抬高后的航线、屋顶净空、后期锐化），改动飞行观感后用它验收。
-   - 加 `--mode osm` 拍矢量精模（需要 Cesium ion token）；城市若退回了实景航拍，截图会报 `[wrong mode]` 并以非零退出。
-   - 加 `--next <id>` 检查传送门里的下一座城市。
+1. Write `src/cities/<id>.js` modeled on `src/cities/new-york.js`. First make sure Google has 3D buildings there; a city without coverage shows only flat satellite imagery.
+   - Put the starting point over open water or a valley floor, not on a slope, or every height will come out too high. For fjords and canyons, lay the waypoints along the centerline of the waterway or valley floor, not from memory.
+   - If the start is above sea level, set `approxGroundM`: use the `ground=` value from the screenshot output below.
+2. Add a line to the list in `src/cities/index.js`.
+3. Check it with screenshots along the flight: `node tools/shot.mjs <id> shots --overview` writes images into `shots/`. Needs Playwright and Chromium (`npm i -D playwright && npx playwright install chromium`) and access to the tile service.
+   - By default it takes one frame at 2%, 20%, 40%, 60%, 80% and 95% of the flight. Use `--t 0.1,0.5` to choose positions and `--size 1920x1080` to change the size (default 1280x720).
+   - These are the plain frames used to lay out a path (60° wide lens, raw path heights, no post-processing). `lift=` in the output is how many meters the camera was raised to clear roofs or mountains; a large value means that part of the path is too low. `ground=` is the measured ground height at the start.
+   - Remember to shoot the end of the path (e.g. `--t 0.97`): there is no automatic lift there, `lift=` is always 0, and a path that runs into a mountain only shows in the picture.
+   - Add `--live` for what visitors see (46° lens, lifted path, roof clearance, post-processing sharpening); use it to sign off changes to how the flight looks.
+   - Add `--mode osm` to shoot vector mode (needs a Cesium ion token). If the city fell back to photorealistic mode, the screenshot reports `[wrong mode]` and exits non-zero.
+   - Add `--next <id>` to check the next city inside the portal.
 
-## 许可
+## License
 
-three.js 和 3d-tiles-renderer 使用各自的许可，见 `vendor/three/LICENSE` 和 `vendor/3d-tiles-renderer/LICENSE`。3D 瓦片的内容归 Google 及其数据提供方所有，按 Google Maps Platform 的条款使用；矢量模式的地形、航拍底图和建筑数据来自 Cesium ion、Bing Maps 和 OpenStreetMap 贡献者，按各自的条款使用。
+three.js and 3d-tiles-renderer are under their own licenses; see `vendor/three/LICENSE` and `vendor/3d-tiles-renderer/LICENSE`. 3D tile content belongs to Google and its data providers and is used under the Google Maps Platform terms. Vector-mode terrain, aerial imagery and building data come from Cesium ion, Bing Maps and OpenStreetMap contributors, used under their respective terms.
