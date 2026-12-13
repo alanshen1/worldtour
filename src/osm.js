@@ -317,6 +317,54 @@ function buildingsRange(b0, b1, exclusions, roofs) {
   }
   return anyOut;
 }
+/**
+ * OSM maps a building with parts twice: once as its outline (one plain prism) and once as its parts (tiers, towers,
+ * a dome). Cesium's OSM Buildings keeps both in some tiles, so the outline is drawn as a box around the parts:
+ * Budapest's Parliament sat inside a 47 m box, Fukuoka Tower inside a second tower of the same footprint.
+ * An outline is a building whose footprint holds other buildings that start in its lower half, cover at least half
+ * of its footprint and reach its top; those are removed like a hero landmark's footprint (see writeRange).
+ * Buildings are found through a grid of their centres, so a tile with thousands of them stays cheap.
+ */
+const OUTLINE_CELL = 40, OUTLINE_TOL = 1.5, outlineCells = new Map();
+const outlineKey = (ix, iz) => (ix + 50000) * 100000 + (iz + 50000);
+function outlineGrid(nb) {
+  outlineCells.clear();
+  for (let b = 0; b < nb; b++) {
+    if (!bN[b]) continue;
+    const k = outlineKey(Math.floor(bSumX[b] / bN[b] / OUTLINE_CELL), Math.floor(bSumZ[b] / bN[b] / OUTLINE_CELL));
+    const list = outlineCells.get(k);
+    if (list) list.push(b); else outlineCells.set(k, [b]);
+  }
+}
+/** Buildings a0..a1: marked removed (bOut) where they are the outline of parts drawn as well. True if any was. */
+function outlinesRange(a0, a1) {
+  const T = OUTLINE_TOL;
+  let anyOut = false;
+  for (let a = a0; a < a1; a++) {
+    if (!bN[a]) continue;
+    const x0 = bMinX[a] - T, x1 = bMaxX[a] + T, z0 = bMinZ[a] - T, z1 = bMaxZ[a] + T;
+    const footprint = (bMaxX[a] - bMinX[a]) * (bMaxZ[a] - bMinZ[a]);
+    if (footprint < 50) continue;
+    const lowerHalf = bMinY[a] + 0.5 * (bMaxY[a] - bMinY[a]);
+    let covered = 0, top = -Infinity;
+    for (let ix = Math.floor(x0 / OUTLINE_CELL); ix <= Math.floor(x1 / OUTLINE_CELL); ix++) {
+      for (let iz = Math.floor(z0 / OUTLINE_CELL); iz <= Math.floor(z1 / OUTLINE_CELL); iz++) {
+        const list = outlineCells.get(outlineKey(ix, iz));
+        if (!list) continue;
+        for (const b of list) {
+          if (b === a || bMinX[b] < x0 || bMaxX[b] > x1 || bMinZ[b] < z0 || bMaxZ[b] > z1 || bMinY[b] < bMinY[a] - T) continue;
+          // the same footprint from the same base: the taller one is the outline (an equal pair keeps its first)
+          const same = bMinY[b] < bMinY[a] + T && bMinX[b] > bMinX[a] - T && bMaxX[b] < bMaxX[a] + T && bMinZ[b] > bMinZ[a] - T && bMaxZ[b] < bMaxZ[a] + T;
+          if (same && (bMaxY[b] > bMaxY[a] + T || (bMaxY[b] >= bMaxY[a] - T && b > a))) continue;
+          if (bMaxY[b] > top) top = bMaxY[b];
+          if (bMinY[b] <= lowerHalf) covered += (bMaxX[b] - bMinX[b]) * (bMaxZ[b] - bMinZ[b]);
+        }
+      }
+    }
+    if (covered >= 0.5 * footprint && top >= bMaxY[a] - T) { bOut[a] = 1; anyOut = true; }
+  }
+  return anyOut;
+}
 /** Vertices i0..i1: their building's seed, height and their own height above its base, into buildInfo. */
 function writeRange(v, i0, i1, buildInfo) {
   const { pos, batch, bRaw, bStride } = v;
@@ -411,6 +459,8 @@ export function osmBuildingsPlugin(baseMat, exclusions, osmTiles, roofs = null, 
       bMinZ.fill(Infinity, 0, nb); bMaxZ.fill(-Infinity, 0, nb); bSumX.fill(0, 0, nb); bSumZ.fill(0, 0, nb); bN.fill(0, 0, nb); bOut.fill(0, 0, nb);
       for (let i = 0; i < count; i += CHUNK) { statsRange(v, i, Math.min(count, i + CHUNK)); if (due()) await pause(); }
       let anyOut = false;
+      outlineGrid(nb);
+      for (let b = 0; b < nb; b += 256) { if (outlinesRange(b, Math.min(nb, b + 256))) anyOut = true; if (due()) await pause(); }
       for (let b = 0; b < nb; b += 256) { if (buildingsRange(b, Math.min(nb, b + 256), exclusions, roofs)) anyOut = true; if (due()) await pause(); }
       for (let i = 0; i < count; i += CHUNK) { writeRange(v, i, Math.min(count, i + CHUNK), buildInfo); if (due()) await pause(); }
       if (anyOut) v.pos.needsUpdate = true;
