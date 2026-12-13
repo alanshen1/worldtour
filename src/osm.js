@@ -48,6 +48,30 @@ export function capImageryLevels(overlay, maxLevel) {
   return overlay;
 }
 /**
+ * Gives up on an aerial-photo download that has not finished (headers and body) within `ms` once it has started.
+ * The overlay plugin fetches a terrain tile's photo inside that tile's parse job, so the job holds one of the five
+ * shared parse slots until the photo is in. A request that never answers (a stalled connection: no error, no data)
+ * kept its slot for good; five of them and nothing parsed any more, in any city, and the next cities came up empty
+ * after ~30 min of touring. Reproduced by making 8 photo requests never answer: all five slots stuck within seconds.
+ * A failed photo leaves that patch of ground without its photo; it no longer stops everything else. Returns the overlay.
+ */
+const IMAGERY_FETCH_TIMEOUT_MS = 20000;
+export function timeOutImageryFetches(overlay, ms = IMAGERY_FETCH_TIMEOUT_MS) {
+  const queue = overlay.downloadQueue;
+  if (!queue || typeof queue.add !== 'function') return overlay;   // another version of the library: leave it as it is
+  const timed = (start) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`aerial photo: no answer within ${ms / 1000} s`)), ms);
+    Promise.resolve().then(start)
+      .then(async (res) => (res instanceof Response && res.body ? new Response(await res.arrayBuffer(), res) : res))
+      .then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+  // the clock starts when the download queue starts the request, not while it waits for its turn
+  overlay.downloadQueue = new Proxy(queue, {
+    get: (q, k) => (k === 'add' ? (url, item, start, signal) => q.add(url, item, () => timed(start), signal) : Reflect.get(q, k)),
+  });
+  return overlay;
+}
+/**
  * Spreads the splitting of terrain tiles over frames. Where the aerial photo goes deeper than the terrain, the overlay
  * plugin cuts a terrain tile's mesh into four "virtual" children so each can carry a sharper photo: that is what makes
  * the ground sharp, and it is done on the main thread, up to 11 ms for one tile. The plugin does it the moment a
@@ -538,7 +562,7 @@ export async function buildOsmCity(city, renderer, o = {}) {
   // camera was papered with Bing's "no image" tile. resolution stays at the library's 256 px per terrain tile: 512 was
   // tried for a sharper ground, but it asks for four times the photo tiles (the ground loaded slowly) and reached the
   // missing levels a level sooner.
-  const imagery = capImageryLevels(new CesiumIonOverlay({ apiToken: key, assetId: ION_IMAGERY_ASSET, autoRefreshToken: true }), imageryMaxLevel());
+  const imagery = timeOutImageryFetches(capImageryLevels(new CesiumIonOverlay({ apiToken: key, assetId: ION_IMAGERY_ASSET, autoRefreshToken: true }), imageryMaxLevel()));
   if (!key) keylessIonAuth(imagery.auth);
   const overlayPlugin = new ImageOverlayPlugin({ overlays: [imagery] });
   if (!o.shot) paceTileSplitting(overlayPlugin);   // still frames wait for everything anyway: no need to pace them
