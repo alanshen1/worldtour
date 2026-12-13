@@ -10,7 +10,7 @@ import {
   ImageOverlayPlugin, CesiumIonOverlay,
 } from '3d-tiles-renderer/plugins';
 import { createWorld } from './kit.js';
-import { apiKey, configureSharedQueues, dracoLoader, frameGate } from './tiles.js';
+import { apiKey, configureSharedQueues, dracoLoader, frameGate, TILE_UPDATE_MS, TILE_UPDATE_SHARE, TILE_UPDATE_MAX_MS } from './tiles.js';
 import { PERF, perfAdd } from './perf.js';
 import { getLandmarkExclusions, placeHeroLandmarks } from './landmarks.js';
 
@@ -691,35 +691,53 @@ export async function buildOsmCity(city, renderer, o = {}) {
 
   let active = null, prefetch = null;
   const resVec = new THREE.Vector2();
-  const trackOne = (tiles, camera, aheadCamera) => {
-    if (active !== camera) { if (active) tiles.deleteCamera(active); tiles.setCamera(camera); }
-    if (prefetch !== aheadCamera) {
-      if (prefetch) tiles.deleteCamera(prefetch);
-      if (aheadCamera) tiles.setCamera(aheadCamera);
-    }
-    tiles.setResolutionFromRenderer(camera, renderer);
+  // Walking the tile trees cost 13 ms a frame on average and up to 160 ms in one frame over Tokyo (?debug, Retina), when
+  // both tilesets were walked on every frame. As in the photoreal mode (track() in tiles.js), each tileset is now
+  // re-decided at most every TILE_UPDATE_MS, or TILE_UPDATE_SHARE times its own running cost, up to TILE_UPDATE_MAX_MS;
+  // and at most one of the two is walked in one frame, the one that waited longest. A change of camera, a still
+  // (dt 0: pause, shot, settle) or a shot is taken at once, for both.
+  const throttle = !o.shot;
+  const sets = [terrainTiles, osmTiles].map((tiles) => ({ tiles, last: -Infinity, cost: 0 }));
+  const walk = (s, camera, aheadCamera) => {
+    const at = performance.now();
+    s.tiles.setResolutionFromRenderer(camera, renderer);
     if (aheadCamera) {
       renderer.getSize(resVec);
-      tiles.setResolution(aheadCamera, Math.max(1, Math.round(resVec.x * 0.45)), Math.max(1, Math.round(resVec.y * 0.45)));
+      s.tiles.setResolution(aheadCamera, Math.max(1, Math.round(resVec.x * 0.45)), Math.max(1, Math.round(resVec.y * 0.45)));
     }
-    tiles.update();
+    s.tiles.update();
+    const ms = performance.now() - at;
+    s.last = at; s.cost += (ms - s.cost) * 0.2;
+    if (PERF) perfAdd('in:tileWalk', ms);
   };
-  const track = (camera, aheadCamera = null) => {
+  const track = (camera, aheadCamera = null, now = false) => {
     camera.updateMatrixWorld();
     if (aheadCamera) aheadCamera.updateMatrixWorld();
-    trackOne(terrainTiles, camera, aheadCamera);
-    trackOne(osmTiles, camera, aheadCamera);
-    active = camera;
-    prefetch = aheadCamera;
+    let changed = false;
+    if (active !== camera || prefetch !== aheadCamera) {
+      for (const { tiles } of sets) {
+        if (active !== camera) { if (active) tiles.deleteCamera(active); tiles.setCamera(camera); }
+        if (prefetch !== aheadCamera) { if (prefetch) tiles.deleteCamera(prefetch); if (aheadCamera) tiles.setCamera(aheadCamera); }
+      }
+      active = camera; prefetch = aheadCamera; changed = true;
+    }
+    if (!throttle || changed || now) { for (const s of sets) walk(s, camera, aheadCamera); return; }
+    const at = performance.now();
+    let due = null, late = 0;
+    for (const s of sets) {
+      const over = at - s.last - Math.min(TILE_UPDATE_MAX_MS, Math.max(TILE_UPDATE_MS, s.cost * TILE_UPDATE_SHARE));
+      if (over >= 0 && (!due || over > late)) { due = s; late = over; }
+    }
+    if (due) walk(due, camera, aheadCamera);
   };
-  world.onUpdate((t, dt, camera, aheadCamera) => track(camera, aheadCamera));
+  world.onUpdate((t, dt, camera, aheadCamera) => track(camera, aheadCamera, dt === 0));
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function settle(camera, ms = o.timeout ?? 15000, sig = signal) {
     const t0 = performance.now(); let quiet = 0;
     while (performance.now() - t0 < ms) {
       if (sig?.aborted) return false;
-      track(camera); await sleep(80);
+      track(camera, null, true); await sleep(80);
       if (sig?.aborted) return false;
       const s = tileBundle.stats;
       const busy = !terrainTiles.root || !osmTiles.root || tileBundle.loadProgress < 1 || s.downloading > 0 || s.parsing > 0;
@@ -738,7 +756,7 @@ export async function buildOsmCity(city, renderer, o = {}) {
   const rootFailed = () => terrainTiles.rootLoadingState === FAILED || osmTiles.rootLoadingState === FAILED;
   while ((!terrainTiles.root || !osmTiles.root) && !rootFailed() && performance.now() - t0 < (o.timeout ?? 25000)) {
     if (signal?.aborted) cleanupOnAbort();
-    track(probe); await sleep(80);
+    track(probe, null, true); await sleep(80);
   }
   if (signal?.aborted) cleanupOnAbort();
   if (!terrainTiles.root || !osmTiles.root) {
@@ -753,6 +771,31 @@ export async function buildOsmCity(city, renderer, o = {}) {
     ray.intersectObject(terrainTiles.group, true, hits);
     return hits.length ? hits[0].point.y : null;
   };
+  // A building tile can arrive before the ground under it: its houses then stand at their real heights in empty haze,
+  // a whole hillside of them floating (Monaco, Kyoto on arrival). In flight, a building tile is held hidden until a
+  // terrain tile lies under its middle, looked at a few tiles at a time every HOLD_EVERY s; one still bare after
+  // HOLD_MAX s is shown anyway. Stills wait for every tile, so they never hold.
+  if (!o.shot) {
+    const HOLD_EVERY = 0.2, HOLD_MAX = 8, HOLD_RAYS = 6, held = new Map(), box = new THREE.Box3(), mid = new THREE.Vector3();
+    let lastHold = 0;
+    osmTiles.addEventListener('load-model', ({ scene }) => { if (scene) { scene.visible = false; held.set(scene, performance.now()); } });
+    osmTiles.addEventListener('dispose-model', ({ scene }) => { held.delete(scene); });
+    world.onUpdate(() => {   // by the clock, not dt: the city waiting behind the portal is updated with dt 0
+      const now = performance.now();
+      if (!held.size || now - lastHold < HOLD_EVERY * 1000) return;
+      lastHold = now;
+      try {
+      let rays = 0;
+      for (const [scene, since] of held) {
+        if (now - since > HOLD_MAX * 1000) { scene.visible = true; held.delete(scene); continue; }
+        if (rays >= HOLD_RAYS) continue;
+        rays++;
+        scene.updateMatrixWorld(true); box.setFromObject(scene); box.getCenter(mid);
+        if (box.isEmpty() || hitTerrainY(mid.x, mid.z) !== null) { scene.visible = true; held.delete(scene); }
+      }
+      } finally { if (PERF) perfAdd('in:osmHold', performance.now() - now); }
+    });
+  }
   // The terrain height a landmark may stand on: only from a terrain tile that is fine enough.
   // A ray meets every ACTIVE terrain tile, and where the camera is not looking (or while finer tiles are still on their
   // way) the active tile is a coarse one, kilometres wide, whose surface near mountains can lie hundreds of metres off
