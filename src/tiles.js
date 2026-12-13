@@ -25,7 +25,7 @@ import { PERF, perfAdd } from './perf.js';
 const ROOT_URL = 'https://tile.googleapis.com/v1/3dtiles/root.json', KEY_STORE = 'worldtour.googleKey', D2R = Math.PI / 180;
 // The live flight re-decides which tiles to show at most every TILE_UPDATE_MS, and never spends more than one part in
 // TILE_UPDATE_SHARE of the time doing it, but waits no longer than TILE_UPDATE_MAX_MS (see track() in buildTilesCity)
-const TILE_UPDATE_MS = 33, TILE_UPDATE_SHARE = 3, TILE_UPDATE_MAX_MS = 100;
+export const TILE_UPDATE_MS = 33, TILE_UPDATE_SHARE = 3, TILE_UPDATE_MAX_MS = 100;
 // The same Google tiles can come two ways: straight from Google with a Map Tiles API key (they start "AIza"), or through
 // Cesium ion with an ion access token (a free account, no Google Cloud billing). ION_ASSET is Google's tileset in ion.
 const ION_ASSET = 2275207, ION_ENDPOINT = `https://api.cesium.com/v1/assets/${ION_ASSET}/endpoint`;
