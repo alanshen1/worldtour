@@ -5,6 +5,7 @@
 export default {
   kind: 'tiles',
   lat: 38.8890, lon: -77.0250,   // the middle of the Mall, between the museums
+  approxGroundM: -25,   // measured ground at the origin; used only if the live measurement fails
   duration: 60,
   look: {
     // world axes here: +x west, +y up, +z north. Morning sun in the south-east behind the flight, blossom-pink haze

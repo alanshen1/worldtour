@@ -5,6 +5,7 @@
 export default {
   kind: 'tiles',
   lat: 35.6400, lon: 139.7640,   // the harbour inside the Rainbow Bridge (water, so the ground is sea level)
+  approxGroundM: 36,   // measured ground at the origin; used only if the live measurement fails
   duration: 62,
   look: {
     sky: { top: 0x34507f, horizon: 0xf3b98c, bottom: 0xb59a8c, haze: 0.5 },

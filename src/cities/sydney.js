@@ -5,6 +5,7 @@
 export default {
   kind: 'tiles',
   lat: -33.8585, lon: 151.2110,   // the water of Sydney Cove, so every alt is metres above the harbour
+  approxGroundM: 25,   // measured ground at the origin; used only if the live measurement fails
   duration: 60,
   look: {
     // a clear, bright harbour afternoon; the sun stands in the north-west (southern hemisphere)

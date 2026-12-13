@@ -5,6 +5,7 @@
 export default {
   kind: 'tiles',
   lat: 49.2905, lon: -123.1205,   // Harbour Green Park on Coal Harbour, just above the water
+  approxGroundM: -20,   // measured ground at the origin; used only if the live measurement fails
   duration: 62,
   look: {
     // world axes here: +x west, +y up, +z north. A low morning sun in the south-east, washed air, cool light

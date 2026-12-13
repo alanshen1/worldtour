@@ -7,6 +7,7 @@
 export default {
   kind: 'tiles',
   lat: 43.7360, lon: 7.4250,   // the water of Port Hercule
+  approxGroundM: 49,   // measured ground at the origin; used only if the live measurement fails
   duration: 58,
   look: {
     sky: { top: 0x2d74c4, horizon: 0xf4dec0, bottom: 0xc2ccd4, haze: 0.42 },

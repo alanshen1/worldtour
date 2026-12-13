@@ -5,6 +5,7 @@
 export default {
   kind: 'tiles',
   lat: 37.8045, lon: -122.4600,   // Crissy Field, flat open ground by the bay
+  approxGroundM: -30,   // measured ground at the origin; used only if the live measurement fails
   duration: 62,
   look: {
     // a clear late afternoon with sea haze rolling in through the Gate

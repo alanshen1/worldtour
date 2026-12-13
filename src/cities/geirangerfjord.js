@@ -6,6 +6,7 @@
 export default {
   kind: 'tiles',
   lat: 62.1140, lon: 7.1150,   // Geirangerfjord mid-channel
+  approxGroundM: 45,   // measured ground at the origin; used only if the live measurement fails
   duration: 64,
   look: {
     sky: { top: 0x2d5fa8, horizon: 0xdde8f2, bottom: 0xa2b6c4, haze: 0.42 },

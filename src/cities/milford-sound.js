@@ -5,6 +5,7 @@
 export default {
   kind: 'tiles',
   lat: -44.6430, lon: 167.8985,   // Milford Sound mid-channel
+  approxGroundM: 240,   // measured ground at the origin; used only if the live measurement fails
   duration: 66,
   look: {
     // Southern Hemisphere afternoon sun in the north-west (+x west, +z north)

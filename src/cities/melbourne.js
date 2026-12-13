@@ -5,6 +5,7 @@
 export default {
   kind: 'tiles',
   lat: -37.8203, lon: 144.9700,   // the Yarra beside Federation Square, so every alt is metres above the river
+  approxGroundM: 7,   // measured ground at the origin; used only if the live measurement fails
   duration: 62,
   look: {
     // a cool, soft Melbourne morning: pale sky, a little haze, the sun low in the north-east

@@ -5,6 +5,7 @@
 export default {
   kind: 'tiles',
   lat: 59.9050, lon: 10.7495,   // Bjørvika, off the Opera House
+  approxGroundM: 39,   // measured ground at the origin; used only if the live measurement fails
   duration: 56,
   look: {
     sky: { top: 0x2f4580, horizon: 0xf0b49a, bottom: 0x8c8ea4, haze: 0.55 },

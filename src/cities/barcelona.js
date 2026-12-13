@@ -6,6 +6,7 @@
 export default {
   kind: 'tiles',
   lat: 41.4030, lon: 2.1868,   // the park at Glòries
+  approxGroundM: 67,   // measured ground at the origin; used only if the live measurement fails
   duration: 62,
   look: {
     sky: { top: 0x3f78c8, horizon: 0xf4dcb4, bottom: 0xd2bc9c, haze: 0.5 },

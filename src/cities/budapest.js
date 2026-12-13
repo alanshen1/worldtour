@@ -7,6 +7,7 @@
 export default {
   kind: 'tiles',
   lat: 47.5030, lon: 19.0425,   // the Danube between the Parliament and the Chain Bridge
+  approxGroundM: 140,   // measured ground at the origin; used only if the live measurement fails
   duration: 64,
   look: {
     sky: { top: 0x3c66ae, horizon: 0xf4cc9c, bottom: 0xbaa48e, haze: 0.5 },

@@ -5,6 +5,7 @@
 export default {
   kind: 'tiles',
   lat: 21.2700, lon: -157.8220,   // the beach at Kapiʻolani Park
+  approxGroundM: 16,   // measured ground at the origin; used only if the live measurement fails
   duration: 60,
   look: {
     sky: { top: 0x2f78d0, horizon: 0xd6ecf6, bottom: 0x9cc7dc, haze: 0.45 },
