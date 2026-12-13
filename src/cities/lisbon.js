@@ -7,6 +7,7 @@
 export default {
   kind: 'tiles',
   lat: 38.7030, lon: -9.1365,   // the Tagus River off Praça do Comércio
+  approxGroundM: 54,   // measured ground at the origin; used only if the live measurement fails
   duration: 64,
   look: {
     sky: { top: 0x366eb8, horizon: 0xf5d4a6, bottom: 0xcab59c, haze: 0.48 },

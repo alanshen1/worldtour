@@ -6,6 +6,7 @@
 export default {
   kind: 'tiles',
   lat: 1.2850, lon: 103.8570,   // Marina Bay
+  approxGroundM: 10,   // measured ground at the origin; used only if the live measurement fails
   duration: 58,
   look: {
     sky: { top: 0x2a3f7c, horizon: 0xf4a27a, bottom: 0x9c8a8c, haze: 0.55 },

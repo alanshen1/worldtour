@@ -6,6 +6,7 @@
 export default {
   kind: 'tiles',
   lat: 25.0352, lon: 121.5203,   // the open paving of Liberty Square
+  approxGroundM: 29,   // measured ground at the origin; used only if the live measurement fails
   duration: 56,
   look: {
     sky: { top: 0x4f82c0, horizon: 0xe6ebe2, bottom: 0xb8c4b8, haze: 0.5 },

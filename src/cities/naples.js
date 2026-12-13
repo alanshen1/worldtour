@@ -7,6 +7,7 @@
 export default {
   kind: 'tiles',
   lat: 40.8255, lon: 14.2495,   // the Bay of Naples just south of Castel dell'Ovo
+  approxGroundM: 48,   // measured ground at the origin; used only if the live measurement fails
   duration: 64,
   look: {
     sky: { top: 0x3b72bc, horizon: 0xf4d5a6, bottom: 0xc8b296, haze: 0.46 },

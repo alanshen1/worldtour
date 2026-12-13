@@ -5,6 +5,7 @@
 export default {
   kind: 'tiles',
   lat: 51.5087, lon: -0.1100,   // the Thames between Waterloo and Blackfriars bridges
+  approxGroundM: 44,   // measured ground at the origin; used only if the live measurement fails
   duration: 62,
   look: {
     sky: { top: 0x5a7fb8, horizon: 0xe9d8c4, bottom: 0xb8ab9c, haze: 0.4 },

@@ -7,6 +7,7 @@
 export default {
   kind: 'tiles',
   lat: -33.9035, lon: 18.4225,   // the water of the V&A Waterfront
+  approxGroundM: 34,   // measured ground at the origin; used only if the live measurement fails
   duration: 64,
   look: {
     sky: { top: 0x3a7fd0, horizon: 0xf0e2c8, bottom: 0xb8c0c0, haze: 0.42 },

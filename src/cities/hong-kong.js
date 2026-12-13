@@ -7,6 +7,7 @@
 export default {
   kind: 'tiles',
   lat: 22.2895, lon: 114.1680,   // the middle of Victoria Harbour (water, so the ground is sea level)
+  approxGroundM: -2,   // measured ground at the origin; used only if the live measurement fails
   duration: 62,
   look: {
     sky: { top: 0x3a5a8c, horizon: 0xf0b48e, bottom: 0xd4b4a2, haze: 0.5 },

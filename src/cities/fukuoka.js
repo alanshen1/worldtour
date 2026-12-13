@@ -5,6 +5,7 @@
 export default {
   kind: 'tiles',
   lat: 33.6000, lon: 130.3560,   // Hakata Bay off Momochi beach (water, so the ground is sea level)
+  approxGroundM: 32,   // measured ground at the origin; used only if the live measurement fails
   duration: 64,
   look: {
     sky: { top: 0x4a6fa8, horizon: 0xf6c49a, bottom: 0xc0a48e, haze: 0.45 },

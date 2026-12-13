@@ -5,6 +5,7 @@
 export default {
   kind: 'tiles',
   lat: -36.8430, lon: 174.7597,   // the water of Viaduct Harbour, so every alt is metres above the sea
+  approxGroundM: 40,   // measured ground at the origin; used only if the live measurement fails
   duration: 64,
   look: {
     // a fresh, breezy sea-light morning: clean blue sky, light sea haze, the sun in the north-east

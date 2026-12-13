@@ -381,12 +381,14 @@ export async function buildTilesCity(city, renderer, o = {}) {
         y0 = hitY(0, 0) ?? y0;
       }
     }
-    // Never measured (tiles too slow, or the page was hidden and its timers throttled): 0 is close enough by the sea,
-    // but in the mountains it would put the whole flight underground, so fall back to the city's rough height.
+    // Never measured (tiles too slow, or the page was hidden and its timers throttled, as when the next city loads
+    // during a flight): fall back to the city's rough height. groundM is above the WGS84 ellipsoid, not the sea, and
+    // the two differ by up to ~50 m even on a coast (Rome 74 m, Paris 73 m), so 0 would put the flight underground.
     if (y0 === null && typeof city.approxGroundM === 'number') {
       console.warn(`${o.id ?? 'city'}: ground not measured, flying from approxGroundM ${city.approxGroundM} m`);
       y0 = city.approxGroundM;
     }
+    if (y0 === null) console.warn(`${o.id ?? 'city'}: ground not measured and no approxGroundM, flying from 0 m`);
     groundM = y0 ?? 0;
   }
   tiles.errorTarget = baseErr;

@@ -4,7 +4,8 @@
 // This file is the pattern for every real city (the kit-built version lives on in git history):
 //   lat/lon      the origin, in degrees; the engine measures the ground there, and every `alt` is metres above it
 //   approxGroundM  (optional) rough ground height at the origin, metres above the WGS84 ellipsoid (what ?shot reports as
-//                ground=): used only when the measurement fails. Give it wherever the origin is well above the sea.
+//                ground=): used only when the measurement fails. Give it for every city: the ellipsoid is not the sea,
+//                and a fallback of 0 puts the flight tens of metres too low (Rome, Paris, London, Budapest dived underground).
 //   path         [lat, lon, alt] points the camera flies through; it enters at the first, the portal stands at the last
 //   focus        [u, lat, lon, alt]: what the camera turns to look at, and when (u = 0..1 along the flight, keep it in 0.08..0.78)
 //   look         sky, sun and fog (as for kit createWorld) and a tint for the photographs: a warm tint reads as late afternoon
@@ -14,6 +15,7 @@
 export default {
   kind: 'tiles',
   lat: 40.7033, lon: -74.0170,   // Battery Park
+  approxGroundM: -30,   // measured ground at the origin; used only if the live measurement fails
   duration: 60,
   look: {
     sky: { top: 0x3f6fb5, horizon: 0xf2cfa6, bottom: 0xc9b5a0, haze: 0.45 },

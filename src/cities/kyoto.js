@@ -4,6 +4,7 @@
 export default {
   kind: 'tiles',
   lat: 34.9930, lon: 135.7698,   // on the Kamo river: every alt is above the water
+  approxGroundM: 72,   // measured ground at the origin; used only if the live measurement fails
   duration: 60,
   look: {
     sky: { top: 0x5a7fb8, horizon: 0xf0d8c0, bottom: 0xc4b0a0, haze: 0.5 },

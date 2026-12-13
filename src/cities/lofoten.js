@@ -5,6 +5,7 @@
 export default {
   kind: 'tiles',
   lat: 67.9375, lon: 13.1050,   // Reinefjorden water between Reine and Hamnøy
+  approxGroundM: 39,   // measured ground at the origin; used only if the live measurement fails
   duration: 62,
   look: {
     // High-latitude low golden sun in the south-west (+x west, +z north)

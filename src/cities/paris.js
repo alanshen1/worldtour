@@ -5,6 +5,7 @@
 export default {
   kind: 'tiles',
   lat: 48.8636, lon: 2.3165,   // the Seine between the Pont Alexandre III and the Pont de la Concorde
+  approxGroundM: 73,   // measured ground at the origin; used only if the live measurement fails
   duration: 64,
   look: {
     sky: { top: 0x6a7fb8, horizon: 0xf3d2c0, bottom: 0xc7b0a4, haze: 0.42 },

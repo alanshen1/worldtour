@@ -6,6 +6,7 @@
 export default {
   kind: 'tiles',
   lat: -22.9455, lon: -43.1810,   // Botafogo beach
+  approxGroundM: -6,   // measured ground at the origin; used only if the live measurement fails
   duration: 60,
   look: {
     sky: { top: 0x3a7fd0, horizon: 0xf0e2c8, bottom: 0xb9c4c0, haze: 0.45 },

@@ -4,6 +4,7 @@
 export default {
   kind: 'tiles',
   lat: 41.8860, lon: 12.4853,   // the grass of the Circus Maximus
+  approxGroundM: 74,   // measured ground at the origin; used only if the live measurement fails
   duration: 60,
   look: {
     sky: { top: 0x4a78b8, horizon: 0xf5d6a8, bottom: 0xcfb08a, haze: 0.5 },
