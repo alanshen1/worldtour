@@ -117,6 +117,24 @@ export function frameGate(budgetMs, name) {
   };
   return () => new Promise((ok) => { waiting.push(ok); if (!scheduled) { scheduled = true; requestAnimationFrame(pump); } });
 }
+/**
+ * The ground height to fly from, metres above the WGS84 ellipsoid (not the sea: the two differ by up to ~75 m on a coast).
+ * y0: the height the probe hit, or null. complete: every tile under the probe had arrived. approx: the city file's rough height.
+ * While tiles are missing (slow network, or a hidden page with throttled timers) the probe hits whatever coarse tile is
+ * there, and that can be hundreds of metres off: Vancouver read 363 m instead of -19 m, Tokyo -134 m instead of 36 m.
+ * So an incomplete reading counts only when it agrees with the rough height.
+ */
+const GROUND_TOLERANCE_M = 25;   // complete readings stay within ~15 m of the rough heights
+export function trustedGround(y0, complete, approx, id = 'city') {
+  if (typeof approx !== 'number') {
+    if (y0 === null) console.warn(`${id}: ground not measured and no approxGroundM, flying from 0 m`);
+    else if (!complete) console.warn(`${id}: ground read as ${Math.round(y0)} m before its tiles had loaded, and no approxGroundM to check it`);
+    return y0 ?? 0;
+  }
+  if (y0 !== null && (complete || Math.abs(y0 - approx) <= GROUND_TOLERANCE_M)) return y0;
+  console.warn(`${id}: ground ${y0 === null ? 'not measured' : `read as ${Math.round(y0)} m before its tiles had loaded`}, flying from the rough height ${approx} m`);
+  return approx;
+}
 export function configureSharedQueues(shot) {
   if (queuesConfiguredFor === !!shot) return;
   queuesConfiguredFor = !!shot;
@@ -358,7 +376,7 @@ export async function buildTilesCity(city, renderer, o = {}) {
   } else {
     const probeMs = shot ? (o.timeout ?? 120000) : Math.min(o.timeout ?? 12000, 10000);
     probe.position.set(0, 900, 1); probe.lookAt(0, 0, 0);
-    await settle(probe, probeMs, signal);
+    let settled = await settle(probe, probeMs, signal);   // false: time ran out with tiles still on the way
     if (signal?.aborted) cleanupOnAbort();
     tiles.group.updateMatrixWorld(true);
     let y0 = hitY(0, 0);
@@ -368,28 +386,20 @@ export async function buildTilesCity(city, renderer, o = {}) {
       const savedFar = probe.far;
       probe.far = Math.max(savedFar, 14000); probe.updateProjectionMatrix();
       probe.position.set(0, 10000, 1); probe.lookAt(0, 0, 0);
-      await settle(probe, Math.min(probeMs, 6000), signal);
+      settled = await settle(probe, Math.min(probeMs, 6000), signal);
       if (signal?.aborted) cleanupOnAbort();
       tiles.group.updateMatrixWorld(true);
       y0 = hitY(0, 0) ?? y0;
       if (y0 !== null) {
         probe.far = savedFar; probe.updateProjectionMatrix();
         probe.position.set(0, y0 + 900, 1); probe.lookAt(0, y0, 0);
-        await settle(probe, probeMs, signal);
+        settled = await settle(probe, probeMs, signal);
         if (signal?.aborted) cleanupOnAbort();
         tiles.group.updateMatrixWorld(true);
         y0 = hitY(0, 0) ?? y0;
       }
     }
-    // Never measured (tiles too slow, or the page was hidden and its timers throttled, as when the next city loads
-    // during a flight): fall back to the city's rough height. groundM is above the WGS84 ellipsoid, not the sea, and
-    // the two differ by up to ~50 m even on a coast (Rome 74 m, Paris 73 m), so 0 would put the flight underground.
-    if (y0 === null && typeof city.approxGroundM === 'number') {
-      console.warn(`${o.id ?? 'city'}: ground not measured, flying from approxGroundM ${city.approxGroundM} m`);
-      y0 = city.approxGroundM;
-    }
-    if (y0 === null) console.warn(`${o.id ?? 'city'}: ground not measured and no approxGroundM, flying from 0 m`);
-    groundM = y0 ?? 0;
+    groundM = trustedGround(y0, settled && !tiles.stats?.failed, city.approxGroundM, o.id);
   }
   tiles.errorTarget = baseErr;
 

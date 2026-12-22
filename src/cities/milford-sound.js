@@ -5,7 +5,8 @@
 export default {
   kind: 'tiles',
   lat: -44.6430, lon: 167.8985,   // Milford Sound mid-channel
-  approxGroundM: 240,   // measured ground at the origin; used only if the live measurement fails
+  approxGroundM: 2,   // measured ground at the origin; used only if the live measurement fails
+  approxGroundOsmM: 240,   // the same in vector mode, where Cesium's terrain stands far above the water
   duration: 66,
   look: {
     // Southern Hemisphere afternoon sun in the north-west (+x west, +z north)
