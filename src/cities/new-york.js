@@ -4,8 +4,9 @@
 // This file is the pattern for every real city (the kit-built version lives on in git history):
 //   lat/lon      the origin, in degrees; the engine measures the ground there, and every `alt` is metres above it
 //   approxGroundM  (optional) rough ground height at the origin, metres above the WGS84 ellipsoid (what ?shot reports as
-//                ground=): used only when the measurement fails. Give it for every city: the ellipsoid is not the sea,
+//                ground=): used when the measurement fails, or is far off because tiles were still missing. Give it for every city: the ellipsoid is not the sea,
 //                and a fallback of 0 puts the flight tens of metres too low (Rome, Paris, London, Budapest dived underground).
+//   approxGroundOsmM  (optional) the same for vector mode, only where Cesium's terrain stands at another height (Milford Sound)
 //   path         [lat, lon, alt] points the camera flies through; it enters at the first, the portal stands at the last
 //   focus        [u, lat, lon, alt]: what the camera turns to look at, and when (u = 0..1 along the flight, keep it in 0.08..0.78)
 //   look         sky, sun and fog (as for kit createWorld) and a tint for the photographs: a warm tint reads as late afternoon

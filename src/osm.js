@@ -10,7 +10,7 @@ import {
   ImageOverlayPlugin, CesiumIonOverlay,
 } from '3d-tiles-renderer/plugins';
 import { createWorld } from './kit.js';
-import { apiKey, configureSharedQueues, dracoLoader, frameGate, TILE_UPDATE_MS, TILE_UPDATE_SHARE, TILE_UPDATE_MAX_MS } from './tiles.js';
+import { apiKey, configureSharedQueues, dracoLoader, frameGate, trustedGround, TILE_UPDATE_MS, TILE_UPDATE_SHARE, TILE_UPDATE_MAX_MS } from './tiles.js';
 import { PERF, perfAdd } from './perf.js';
 import { getLandmarkExclusions, placeHeroLandmarks } from './landmarks.js';
 
@@ -839,7 +839,7 @@ export async function buildOsmCity(city, renderer, o = {}) {
   } else {
     const probeMs = Math.min(o.timeout ?? 12000, 8000);
     probe.position.set(0, 900, 1); probe.lookAt(0, 0, 0);
-    await settle(probe, probeMs, signal);
+    let settled = await settle(probe, probeMs, signal);   // false: time ran out with tiles still on the way
     if (signal?.aborted) cleanupOnAbort();
     terrainTiles.group.updateMatrixWorld(true);
     osmTiles.group.updateMatrixWorld(true);
@@ -848,29 +848,22 @@ export async function buildOsmCity(city, renderer, o = {}) {
       const savedFar = probe.far;
       probe.far = Math.max(savedFar, 14000); probe.updateProjectionMatrix();
       probe.position.set(0, 10000, 1); probe.lookAt(0, 0, 0);
-      await settle(probe, Math.min(probeMs, 5000), signal);
+      settled = await settle(probe, Math.min(probeMs, 5000), signal);
       if (signal?.aborted) cleanupOnAbort();
       terrainTiles.group.updateMatrixWorld(true);
       y0 = hitTerrainY(0, 0) ?? y0;
       if (y0 !== null) {
         probe.far = savedFar; probe.updateProjectionMatrix();
         probe.position.set(0, y0 + 900, 1); probe.lookAt(0, y0, 0);
-        await settle(probe, probeMs, signal);
+        settled = await settle(probe, probeMs, signal);
         if (signal?.aborted) cleanupOnAbort();
         terrainTiles.group.updateMatrixWorld(true);
         osmTiles.group.updateMatrixWorld(true);
         y0 = hitTerrainY(0, 0) ?? y0;
       }
     }
-    // Never measured (tiles too slow, or the page was hidden and its timers throttled, as when the next city loads
-    // during a flight): fall back to the city's rough height. groundM is above the WGS84 ellipsoid, not the sea, and
-    // the two differ by up to ~50 m even on a coast (Rome 74 m, Paris 73 m), so 0 would put the flight underground.
-    if (y0 === null && typeof city.approxGroundM === 'number') {
-      console.warn(`${o.id ?? 'city'}: ground not measured, flying from approxGroundM ${city.approxGroundM} m`);
-      y0 = city.approxGroundM;
-    }
-    if (y0 === null) console.warn(`${o.id ?? 'city'}: ground not measured and no approxGroundM, flying from 0 m`);
-    groundM = y0 ?? 0;
+    // Cesium's terrain can differ from Google's by far (Milford Sound's water: 240 m here, 2 m there)
+    groundM = trustedGround(y0, settled && !tileBundle.stats.failed, city.approxGroundOsmM ?? city.approxGroundM, o.id);
   }
 
   // Place flight path & focus using the exact aligned local ENU transform
