@@ -21,13 +21,14 @@ export default {
     [36.8812, -111.5112, 390],   // past the Horseshoe Bend rim, looking down into the loop
     [36.8870, -111.5122, 368],   // following the red canyon corridor north
     [36.8942, -111.5092, 345],
-    [36.9022, -111.5042, 326],   // deep inside Glen Canyon's sheer sandstone walls
-    [36.9108, -111.4988, 314],
-    [36.9195, -111.4932, 308],
-    [36.9280, -111.4882, 305],   // approaching Glen Canyon Bridge and Dam
-    [36.9358, -111.4846, 310],   // over Glen Canyon Dam
-    [36.9432, -111.4822, 315],   // out over Lake Powell's turquoise bays and red mesas
-    [36.9500, -111.4808, 318],   // the portal over Lake Powell
+    [36.9022, -111.5042, 355],   // Glen Canyon's sheer sandstone walls (30-40 m higher than before: at the rim's height the
+                                 // flight skimmed the plateau 10 m up while its tiles loaded, a blur of near ground)
+    [36.9108, -111.4988, 350],
+    [36.9195, -111.4932, 348],
+    [36.9280, -111.4882, 345],   // approaching Glen Canyon Bridge and Dam
+    [36.9358, -111.4846, 345],   // over Glen Canyon Dam
+    [36.9432, -111.4822, 340],   // out over Lake Powell's turquoise bays and red mesas
+    [36.9500, -111.4808, 335],   // the portal over Lake Powell
   ],
   focus: [
     [0.08, 36.87900, -111.51500, 20],    // Horseshoe Bend's crimson rock core & river loop

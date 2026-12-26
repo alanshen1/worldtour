@@ -33,8 +33,9 @@ export default {
     [40.7012, -74.0090, 150],  // round the tip, over the water
     [40.7040, -74.0030, 150],  // up the East River beside the Financial District
     [40.7068, -73.9975, 150],  // over the Brooklyn Bridge
-    [40.7105, -73.9910, 170],  // over the Manhattan Bridge
-    [40.7140, -73.9850, 190],
+    [40.7090, -73.9905, 170],  // over the Manhattan Bridge
+    [40.7108, -73.9845, 185],  // out over the river: the straight line went through the Two Bridges towers (307 m)
+    [40.7145, -73.9805, 195],
     [40.7175, -73.9795, 200],  // the portal, Midtown's towers ahead
   ],
   focus: [
